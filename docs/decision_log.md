@@ -36,3 +36,33 @@
 - **Choice:** Add `frontend/.gitkeep` and `pyproject.toml` (`pythonpath = ["."]`).
 - **Alternatives Rejected:** Leaving `frontend/` untracked by Git or requiring callers to set `PYTHONPATH=.` manually before running `pytest`.
 - **Why:** Git does not track empty directories without a placeholder file, and `pyproject.toml` ensures `pytest sandbox/tests` and `pytest evals/hidden_tests` work out of the box from the repo root.
+
+
+---
+
+## Step 2: Intake & Classification Agent
+
+### 8. Direct `httpx` Groq Client vs. `groq` / `langchain-groq` SDK
+- **Choice:** Implement `GroqClient` in `backend/llm.py` using `httpx` directly against Groq's OpenAI-compatible REST API (`/models` and `/chat/completions`).
+- **Alternatives Rejected:** Installing and wrapping `groq` or `langchain-groq`.
+- **Why:** Direct `httpx` calls give exact control over `temperature=0`, `GET /models` catalog verification, `Retry-After` and `x-ratelimit-reset-tokens` header parsing on `429`, per-model 60-second TPM throttling, single-retry Pydantic schema repair, strict primary-then-fallback ordering, and per-attempt token/latency telemetry—while remaining trivial to test deterministically with `httpx.MockTransport`.
+
+### 9. LangGraph State & Neon Postgres Checkpointer (`PostgresSaver`)
+- **Choice:** Use `langgraph.checkpoint.postgres.PostgresSaver` backed by `psycopg_pool.ConnectionPool` (`autocommit=True, prepare_threshold=0, row_factory=dict_row`) alongside five explicit relational tables (`cases`, `messages`, `case_facts`, `classifications`, `audit_log`).
+- **Alternatives Rejected:** Storing only LangGraph binary checkpoints without relational tables, or using `MemorySaver`.
+- **Why:** `PostgresSaver` persists graph turn state (`prior_questions`, intermediate investigation state) reliably across HTTP requests, while explicit relational tables allow indexed Postgres full-text search (`GIN` index on `to_tsvector`), immutable `classifications` history (`is_current` flag), `known` vs `unknown` fact tracking, and structured per-call audit telemetry.
+
+### 10. Two-Call Per-Turn Graph (`intake_extract` -> `investigate` -> `classify_and_respond`)
+- **Choice:** Structure each intake turn as two compact LLM calls (`IntakeExtractionOutput` and `ClassificationDecisionOutput`) separated by a deterministic tool-execution node (`search_docs` and `find_similar_cases`).
+- **Alternatives Rejected:** A free-form ReAct tool-calling loop with unbounded tool steps, or a single combined extraction+classification call.
+- **Why:** Running `investigate` deterministically between extraction and classification guarantees that sandbox docs/config (such as the 19:00–08:00 IST calling policy) and Postgres FTS similar cases are always checked before classifying, while capping LLM calls at 2 per turn keeps token usage compact for Groq's ~8K TPM free tier.
+
+### 11. Strict Sandbox Containment in Read-Only Tools
+- **Choice:** Enforce `Path.resolve()` + `is_relative_to(SANDBOX_ROOT)` in `backend/tools.py` (`resolve_sandbox_path`, `read_sandbox_file`, `search_docs`), rejecting absolute paths, drive letters, null bytes, `..` traversal, and symlinks resolving outside `sandbox/`.
+- **Alternatives Rejected:** String prefix checks (`startswith("sandbox/")`) or exposing a generic workspace file reader.
+- **Why:** String-only checks are easily bypassed by `docs/../../evals/...` or symlinks; canonical resolution guarantees `evals/` and `docs/` remain unreachable.
+
+### 12. Dual `.env` Search Path & Resumable Eval Runner
+- **Choice:** Load settings from both `.env` and `backend/.env` in `backend/config.py`, and persist incremental case results to `evals/intake/results.json` after every case in `evals/intake/run_eval.py`.
+- **Alternatives Rejected:** Requiring `.env` only at repository root, or writing eval output only at the end of all 15 cases.
+- **Why:** Supporting both `.env` locations avoids configuration mismatches, and incremental checkpointing lets the 15-case Groq eval resume after `429`/quota interruptions without re-spending tokens on completed cases.

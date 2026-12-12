@@ -1,0 +1,429 @@
+"""Postgres persistence layer and LangGraph checkpointer setup."""
+
+from contextlib import contextmanager
+import json
+from typing import Any, Iterator, Optional
+from uuid import uuid4
+
+from langgraph.checkpoint.postgres import PostgresSaver
+import psycopg
+from psycopg.rows import dict_row
+from psycopg_pool import ConnectionPool
+
+
+SCHEMA_STATEMENTS = [
+    """
+    CREATE TABLE IF NOT EXISTS cases (
+        id TEXT PRIMARY KEY,
+        thread_id TEXT NOT NULL UNIQUE,
+        title TEXT NOT NULL,
+        status TEXT NOT NULL CHECK (status IN ('open', 'needs_info', 'classified', 'needs_human')),
+        turn_count INTEGER NOT NULL DEFAULT 0,
+        current_category TEXT,
+        current_confidence REAL,
+        search_text TEXT NOT NULL DEFAULT '',
+        created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+        updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    )
+    """,
+    """
+    CREATE INDEX IF NOT EXISTS idx_cases_fts
+    ON cases
+    USING GIN (to_tsvector('english', coalesce(title, '') || ' ' || coalesce(search_text, '')))
+    """,
+    """
+    CREATE TABLE IF NOT EXISTS messages (
+        id BIGSERIAL PRIMARY KEY,
+        case_id TEXT NOT NULL REFERENCES cases(id) ON DELETE CASCADE,
+        role TEXT NOT NULL CHECK (role IN ('user', 'assistant', 'system')),
+        content TEXT NOT NULL,
+        turn_number INTEGER NOT NULL,
+        created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    )
+    """,
+    """
+    CREATE INDEX IF NOT EXISTS idx_messages_case_turn
+    ON messages (case_id, turn_number, id)
+    """,
+    """
+    CREATE TABLE IF NOT EXISTS case_facts (
+        id BIGSERIAL PRIMARY KEY,
+        case_id TEXT NOT NULL REFERENCES cases(id) ON DELETE CASCADE,
+        fact_key TEXT NOT NULL,
+        fact_value TEXT NOT NULL,
+        status TEXT NOT NULL CHECK (status IN ('known', 'unknown')),
+        source_turn INTEGER NOT NULL,
+        updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+        UNIQUE (case_id, fact_key)
+    )
+    """,
+    """
+    CREATE TABLE IF NOT EXISTS classifications (
+        id BIGSERIAL PRIMARY KEY,
+        case_id TEXT NOT NULL REFERENCES cases(id) ON DELETE CASCADE,
+        category TEXT NOT NULL CHECK (category IN ('bug', 'feature', 'enhancement', 'config_or_operational', 'duplicate')),
+        confidence REAL NOT NULL,
+        evidence JSONB NOT NULL,
+        what_would_change TEXT NOT NULL,
+        reasoning TEXT NOT NULL,
+        duplicate_of_case_id TEXT REFERENCES cases(id) ON DELETE SET NULL,
+        model_used TEXT NOT NULL,
+        turn_number INTEGER NOT NULL,
+        is_current BOOLEAN NOT NULL DEFAULT TRUE,
+        created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    )
+    """,
+    """
+    CREATE INDEX IF NOT EXISTS idx_classifications_case_created
+    ON classifications (case_id, created_at, id)
+    """,
+    """
+    CREATE TABLE IF NOT EXISTS audit_log (
+        id BIGSERIAL PRIMARY KEY,
+        case_id TEXT REFERENCES cases(id) ON DELETE CASCADE,
+        event_type TEXT NOT NULL,
+        actor TEXT NOT NULL,
+        model_used TEXT,
+        prompt_tokens INTEGER,
+        completion_tokens INTEGER,
+        total_tokens INTEGER,
+        latency_ms REAL,
+        details JSONB NOT NULL DEFAULT '{}'::jsonb,
+        created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    )
+    """,
+    """
+    CREATE INDEX IF NOT EXISTS idx_audit_log_case_created
+    ON audit_log (case_id, created_at, id)
+    """,
+]
+
+
+class PostgresStore:
+    """Repository managing application tables and LangGraph PostgresSaver checkpoints."""
+
+    def __init__(self, database_url: str) -> None:
+        if not database_url:
+            raise ValueError("DATABASE_URL must be configured for PostgresStore")
+        self.database_url = database_url
+        self._pool: Optional[ConnectionPool] = None
+
+    def open(self) -> None:
+        """Open connection pool and initialize schema + LangGraph checkpointer tables."""
+        if self._pool is None:
+            self._pool = ConnectionPool(
+                conninfo=self.database_url,
+                min_size=1,
+                max_size=5,
+                kwargs={
+                    "autocommit": True,
+                    "prepare_threshold": 0,
+                    "row_factory": dict_row,
+                },
+                open=True,
+            )
+        self.setup()
+
+    def close(self) -> None:
+        """Close the connection pool."""
+        if self._pool is not None:
+            self._pool.close()
+            self._pool = None
+
+    @contextmanager
+    def connection(self) -> Iterator[psycopg.Connection]:
+        """Yield a pooled connection or open a transient connection if pool is closed."""
+        if self._pool is not None:
+            with self._pool.connection() as conn:
+                yield conn
+        else:
+            with psycopg.connect(
+                self.database_url,
+                autocommit=True,
+                prepare_threshold=0,
+                row_factory=dict_row,
+            ) as conn:
+                yield conn
+
+    @contextmanager
+    def checkpointer(self) -> Iterator[PostgresSaver]:
+        """Yield a LangGraph PostgresSaver backed by the connection pool."""
+        with self.connection() as conn:
+            yield PostgresSaver(conn)
+
+    def setup(self) -> None:
+        """Create application tables and LangGraph checkpoint tables idempotently."""
+        with self.connection() as conn:
+            for stmt in SCHEMA_STATEMENTS:
+                conn.execute(stmt)
+            saver = PostgresSaver(conn)
+            saver.setup()
+
+    def create_case(self, title: str, initial_message: str, case_id: Optional[str] = None) -> dict[str, Any]:
+        """Create a new case row and return it."""
+        cid = case_id or str(uuid4())
+        thread_id = cid
+        with self.connection() as conn:
+            row = conn.execute(
+                """
+                INSERT INTO cases (id, thread_id, title, status, turn_count, search_text)
+                VALUES (%s, %s, %s, 'open', 0, %s)
+                RETURNING *
+                """,
+                (cid, thread_id, title[:120], initial_message),
+            ).fetchone()
+        assert row is not None
+        return dict(row)
+
+    def get_case(self, case_id: str) -> Optional[dict[str, Any]]:
+        """Return case row by id or None."""
+        with self.connection() as conn:
+            row = conn.execute("SELECT * FROM cases WHERE id = %s", (case_id,)).fetchone()
+        return dict(row) if row else None
+
+    def update_case(
+        self,
+        case_id: str,
+        *,
+        status: Optional[str] = None,
+        turn_count: Optional[int] = None,
+        title: Optional[str] = None,
+        current_category: Optional[str] = None,
+        current_confidence: Optional[float] = None,
+        append_search_text: Optional[str] = None,
+    ) -> dict[str, Any]:
+        """Update case fields and search_text."""
+        updates: list[str] = ["updated_at = NOW()"]
+        params: list[Any] = []
+        if status is not None:
+            updates.append("status = %s")
+            params.append(status)
+        if turn_count is not None:
+            updates.append("turn_count = %s")
+            params.append(turn_count)
+        if title is not None:
+            updates.append("title = %s")
+            params.append(title[:120])
+        if current_category is not None:
+            updates.append("current_category = %s")
+            params.append(current_category)
+        if current_confidence is not None:
+            updates.append("current_confidence = %s")
+            params.append(current_confidence)
+        if append_search_text:
+            updates.append("search_text = trim(search_text || ' ' || %s)")
+            params.append(append_search_text)
+
+        params.append(case_id)
+        sql = f"UPDATE cases SET {', '.join(updates)} WHERE id = %s RETURNING *"
+        with self.connection() as conn:
+            row = conn.execute(sql, params).fetchone()
+        if row is None:
+            raise KeyError(f"Case {case_id} not found")
+        return dict(row)
+
+    def add_message(self, case_id: str, role: str, content: str, turn_number: int) -> dict[str, Any]:
+        """Append a message to messages table."""
+        with self.connection() as conn:
+            row = conn.execute(
+                """
+                INSERT INTO messages (case_id, role, content, turn_number)
+                VALUES (%s, %s, %s, %s)
+                RETURNING *
+                """,
+                (case_id, role, content, turn_number),
+            ).fetchone()
+        assert row is not None
+        return dict(row)
+
+    def get_messages(self, case_id: str) -> list[dict[str, Any]]:
+        """Return all messages for a case in chronological order."""
+        with self.connection() as conn:
+            rows = conn.execute(
+                "SELECT * FROM messages WHERE case_id = %s ORDER BY turn_number ASC, id ASC",
+                (case_id,),
+            ).fetchall()
+        return [dict(r) for r in rows]
+
+    def upsert_facts(
+        self,
+        case_id: str,
+        facts: list[tuple[str, str, str]],
+        source_turn: int,
+    ) -> None:
+        """Upsert (fact_key, fact_value, status) rows for a case."""
+        if not facts:
+            return
+        with self.connection() as conn:
+            for fact_key, fact_value, status in facts:
+                conn.execute(
+                    """
+                    INSERT INTO case_facts (case_id, fact_key, fact_value, status, source_turn, updated_at)
+                    VALUES (%s, %s, %s, %s, %s, NOW())
+                    ON CONFLICT (case_id, fact_key) DO UPDATE SET
+                        fact_value = EXCLUDED.fact_value,
+                        status = EXCLUDED.status,
+                        source_turn = EXCLUDED.source_turn,
+                        updated_at = NOW()
+                    """,
+                    (case_id, fact_key[:64], fact_value[:300], status, source_turn),
+                )
+
+    def get_facts(self, case_id: str) -> list[dict[str, Any]]:
+        """Return all known and unknown facts for a case."""
+        with self.connection() as conn:
+            rows = conn.execute(
+                "SELECT * FROM case_facts WHERE case_id = %s ORDER BY source_turn ASC, id ASC",
+                (case_id,),
+            ).fetchall()
+        return [dict(r) for r in rows]
+
+    def record_classification(
+        self,
+        case_id: str,
+        *,
+        category: str,
+        confidence: float,
+        evidence: list[str],
+        what_would_change: str,
+        reasoning: str,
+        duplicate_of_case_id: Optional[str],
+        model_used: str,
+        turn_number: int,
+    ) -> dict[str, Any]:
+        """Insert a new classification row and mark prior classifications non-current."""
+        with self.connection() as conn:
+            conn.execute(
+                "UPDATE classifications SET is_current = FALSE WHERE case_id = %s AND is_current = TRUE",
+                (case_id,),
+            )
+            row = conn.execute(
+                """
+                INSERT INTO classifications (
+                    case_id, category, confidence, evidence, what_would_change,
+                    reasoning, duplicate_of_case_id, model_used, turn_number, is_current
+                )
+                VALUES (%s, %s, %s, %s::jsonb, %s, %s, %s, %s, %s, TRUE)
+                RETURNING *
+                """,
+                (
+                    case_id,
+                    category,
+                    confidence,
+                    json.dumps(evidence),
+                    what_would_change,
+                    reasoning,
+                    duplicate_of_case_id,
+                    model_used,
+                    turn_number,
+                ),
+            ).fetchone()
+        assert row is not None
+        return dict(row)
+
+    def get_classifications(self, case_id: str) -> list[dict[str, Any]]:
+        """Return full classification history for a case."""
+        with self.connection() as conn:
+            rows = conn.execute(
+                "SELECT * FROM classifications WHERE case_id = %s ORDER BY created_at ASC, id ASC",
+                (case_id,),
+            ).fetchall()
+        return [dict(r) for r in rows]
+
+    def record_audit_event(
+        self,
+        case_id: Optional[str],
+        *,
+        event_type: str,
+        actor: str,
+        model_used: Optional[str] = None,
+        prompt_tokens: Optional[int] = None,
+        completion_tokens: Optional[int] = None,
+        total_tokens: Optional[int] = None,
+        latency_ms: Optional[float] = None,
+        details: Optional[dict[str, Any]] = None,
+    ) -> dict[str, Any]:
+        """Persist an audit log record."""
+        with self.connection() as conn:
+            row = conn.execute(
+                """
+                INSERT INTO audit_log (
+                    case_id, event_type, actor, model_used,
+                    prompt_tokens, completion_tokens, total_tokens, latency_ms, details
+                )
+                VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s::jsonb)
+                RETURNING *
+                """,
+                (
+                    case_id,
+                    event_type,
+                    actor,
+                    model_used,
+                    prompt_tokens,
+                    completion_tokens,
+                    total_tokens,
+                    latency_ms,
+                    json.dumps(details or {}),
+                ),
+            ).fetchone()
+        assert row is not None
+        return dict(row)
+
+    def get_audit_log(self, case_id: str) -> list[dict[str, Any]]:
+        """Return chronological audit events for a case."""
+        with self.connection() as conn:
+            rows = conn.execute(
+                "SELECT * FROM audit_log WHERE case_id = %s ORDER BY created_at ASC, id ASC",
+                (case_id,),
+            ).fetchall()
+        return [dict(r) for r in rows]
+
+    def search_similar_cases_fts(
+        self,
+        query: str,
+        *,
+        exclude_case_id: Optional[str] = None,
+        limit: int = 5,
+    ) -> list[dict[str, Any]]:
+        """Search existing cases using Postgres full-text search."""
+        cleaned = (query or "").strip()
+        if not cleaned:
+            return []
+
+        exclude_clause = "AND c.id <> %s" if exclude_case_id is not None else ""
+        params: list[Any] = [cleaned]
+        if exclude_case_id is not None:
+            params.append(exclude_case_id)
+        params.append(limit)
+
+        with self.connection() as conn:
+            rows = conn.execute(
+                f"""
+                WITH q AS (
+                    SELECT plainto_tsquery('english', %s) AS tsq
+                )
+                SELECT
+                    c.id AS case_id,
+                    c.title,
+                    c.status,
+                    c.current_category,
+                    c.current_confidence,
+                    left(c.search_text, 240) AS snippet,
+                    ts_rank(
+                        to_tsvector('english', coalesce(c.title, '') || ' ' || coalesce(c.search_text, '')),
+                        q.tsq
+                    ) AS rank
+                FROM cases c, q
+                WHERE to_tsvector('english', coalesce(c.title, '') || ' ' || coalesce(c.search_text, '')) @@ q.tsq
+                  {exclude_clause}
+                ORDER BY rank DESC, c.created_at DESC
+                LIMIT %s
+                """,
+                params,
+            ).fetchall()
+        return [dict(r) for r in rows]
+
+    def delete_case(self, case_id: str) -> None:
+        """Delete a case (useful for test cleanup)."""
+        with self.connection() as conn:
+            conn.execute("DELETE FROM cases WHERE id = %s", (case_id,))

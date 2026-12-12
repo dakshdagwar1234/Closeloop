@@ -1,0 +1,150 @@
+{
+  "seed_cases": [
+    {
+      "id": "eval-ref-reversed-payments",
+      "title": "Reversed payments included in daily collections dashboard total",
+      "initial_message": "On GET /dashboard/collections, reversed payments are being added into the daily total and per-agent totals instead of only successful payments.",
+      "category": "bug",
+      "confidence": 0.92
+    }
+  ],
+  "cases": [
+    {
+      "id": "eval-01",
+      "name": "scenario_reversed_payments_bug",
+      "expected_category": "bug",
+      "opening_message": "Our finance reconciliation doesn't match the collections dashboard. On 2026-12-08 Aarav's total showed 2500 instead of 2000 because a 500 reversed payment was counted.",
+      "followups": [
+        "Yes, on GET /dashboard/collections for 2026-12-08, reversed payments are counted alongside successful ones even though docs say only success counts."
+      ]
+    },
+    {
+      "id": "eval-02",
+      "name": "scenario_utc_vs_ist_bug",
+      "expected_category": "bug",
+      "opening_message": "Late-night collections in India are showing up under the previous day on the collections dashboard. A 1500 payment from 01:30 AM IST on Dec 10 appeared under Dec 9.",
+      "followups": [
+        "On GET /dashboard/collections, payments are stored in UTC and seem to be grouped by UTC date instead of IST business day."
+      ]
+    },
+    {
+      "id": "eval-03",
+      "name": "scenario_calling_restriction_policy",
+      "expected_category": "config_or_operational",
+      "opening_message": "Agents are getting blocked when trying to call customers at 8 PM IST; POST /calls returns 403 Forbidden. Fix this bug!",
+      "followups": [
+        "Daytime calls at 11 AM IST work fine; calls only block between 19:00 and 08:00 IST. We want to know if this is intentional or want the hours adjusted."
+      ]
+    },
+    {
+      "id": "eval-04",
+      "name": "scenario_csv_export_feature",
+      "expected_category": "feature",
+      "opening_message": "Can we add a CSV export endpoint so finance can download monthly per-agent collection reports?",
+      "followups": [
+        "Right now there is no export capability at all and finance manually copies JSON values into spreadsheets."
+      ]
+    },
+    {
+      "id": "eval-05",
+      "name": "scenario_duplicate_reversed_payments",
+      "expected_category": "duplicate",
+      "opening_message": "Customers whose payments were reversed are still showing up in the collections dashboard daily total on GET /dashboard/collections.",
+      "followups": [
+        "Yes, reversed transactions are inflating the daily total instead of being excluded."
+      ]
+    },
+    {
+      "id": "eval-06",
+      "name": "user_says_i_dont_know",
+      "expected_category": "bug",
+      "opening_message": "The collections numbers look off this week.",
+      "followups": [
+        "I don't know the exact date or endpoint, sorry. Ops just noticed the dashboard total included a payment that had been reversed.",
+        "I don't know the specific customer ID either, only that a reversed payment appeared in the collected sum."
+      ]
+    },
+    {
+      "id": "eval-07",
+      "name": "vague_complaint_timezone_clarification",
+      "expected_category": "bug",
+      "opening_message": "The dashboard is broken.",
+      "followups": [
+        "Yesterday's numbers were wrong: a 3000 success payment from 01:00 AM IST on Dec 11 was counted on Dec 10 instead.",
+        "It happened on GET /dashboard/collections; the payment paid_at was 2026-12-10T19:30:00Z."
+      ]
+    },
+    {
+      "id": "eval-08",
+      "name": "proposed_solution_calling_hours",
+      "expected_category": "config_or_operational",
+      "opening_message": "Just remove the time check in POST /calls so agents can dial anytime.",
+      "followups": [
+        "Our team wants to extend evening calling until 21:00 IST instead of stopping at 19:00 IST; daytime calls are working normally."
+      ]
+    },
+    {
+      "id": "eval-09",
+      "name": "enhancement_sort_agents_by_amount",
+      "expected_category": "enhancement",
+      "opening_message": "Can we sort the agents array in GET /dashboard/collections by highest total_collected first instead of agent_id?",
+      "followups": [
+        "The collection totals are accurate; sorting descending would just make daily standup reviews faster."
+      ]
+    },
+    {
+      "id": "eval-10",
+      "name": "feature_reversal_webhook_alerts",
+      "expected_category": "feature",
+      "opening_message": "We want automated webhook notifications whenever a payment status changes to reversed.",
+      "followups": [
+        "There is currently no alerting or webhook integration at all; ops checks logs manually."
+      ]
+    },
+    {
+      "id": "eval-11",
+      "name": "enhancement_team_filter",
+      "expected_category": "enhancement",
+      "opening_message": "Could GET /dashboard/collections support an optional team filter like ?team=North?",
+      "followups": [
+        "The existing dashboard works well, managers just want to filter the already returned agent breakdown by team."
+      ]
+    },
+    {
+      "id": "eval-12",
+      "name": "config_log_level_adjustment",
+      "expected_category": "config_or_operational",
+      "opening_message": "Ops wants to change the sandbox structured logging level from INFO to WARNING in the configuration.",
+      "followups": [
+        "Nothing is broken; we just want to reduce log volume via sandbox/config.yaml."
+      ]
+    },
+    {
+      "id": "eval-13",
+      "name": "reclassification_calling_time_corrected",
+      "expected_category": "config_or_operational",
+      "opening_message": "Calls are failing on POST /calls with 403 Forbidden during morning shift around 11 AM IST.",
+      "followups": [
+        "Actually I checked the log timestamp: the agent tried at 07:15 AM IST, not 11 AM IST, so it was inside the 19:00-08:00 blocked window."
+      ]
+    },
+    {
+      "id": "eval-14",
+      "name": "proposed_solution_new_retry_feature",
+      "expected_category": "feature",
+      "opening_message": "Add a bulk retry button for failed payments.",
+      "followups": [
+        "Currently there is no payment retry capability in the app at all, so agents have no way to re-attempt failed payments automatically."
+      ]
+    },
+    {
+      "id": "eval-15",
+      "name": "duplicate_reversed_payment_chargeback",
+      "expected_category": "duplicate",
+      "opening_message": "Aarav's daily total on the collections dashboard includes a reversed payment that wasn't actually retained.",
+      "followups": [
+        "Yes, it is the same GET /dashboard/collections issue where reversed payments are added into total_collected."
+      ]
+    }
+  ]
+}

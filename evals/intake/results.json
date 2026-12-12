@@ -1,0 +1,1024 @@
+{
+  "run_started_at": "2026-12-12T18:47:08.158681+00:00",
+  "results": {
+    "eval-01": {
+      "id": "eval-01",
+      "name": "scenario_reversed_payments_bug",
+      "expected_category": "bug",
+      "predicted_category": "bug",
+      "correct": true,
+      "status": "needs_info",
+      "confidence": 0.78,
+      "model_used": "openai/gpt-oss-120b",
+      "models_invoked": [
+        "openai/gpt-oss-120b"
+      ],
+      "turns": 2,
+      "repeated_questions": 0,
+      "prompt_tokens": 3482,
+      "completion_tokens": 998,
+      "total_tokens": 4480,
+      "latency_ms": 3704.0,
+      "llm_calls": [
+        {
+          "event_type": "llm_call",
+          "model_used": "openai/gpt-oss-120b",
+          "prompt_tokens": 414,
+          "completion_tokens": 241,
+          "total_tokens": 655,
+          "latency_ms": 828.0,
+          "details": {
+            "error": null,
+            "phase": "primary",
+            "success": true,
+            "status_code": 200
+          }
+        },
+        {
+          "event_type": "llm_call",
+          "model_used": "openai/gpt-oss-120b",
+          "prompt_tokens": 1207,
+          "completion_tokens": 240,
+          "total_tokens": 1447,
+          "latency_ms": 875.0,
+          "details": {
+            "error": null,
+            "phase": "primary",
+            "success": true,
+            "status_code": 200
+          }
+        },
+        {
+          "event_type": "llm_call",
+          "model_used": "openai/gpt-oss-120b",
+          "prompt_tokens": 562,
+          "completion_tokens": 243,
+          "total_tokens": 805,
+          "latency_ms": 891.0,
+          "details": {
+            "error": null,
+            "phase": "primary",
+            "success": true,
+            "status_code": 200
+          }
+        },
+        {
+          "event_type": "llm_call",
+          "model_used": "openai/gpt-oss-120b",
+          "prompt_tokens": 1299,
+          "completion_tokens": 274,
+          "total_tokens": 1573,
+          "latency_ms": 1110.0,
+          "details": {
+            "error": null,
+            "phase": "primary",
+            "success": true,
+            "status_code": 200
+          }
+        }
+      ],
+      "reasoning": "The behavior contradicts documented metric rules, indicating a bug.",
+      "error": null,
+      "completed": true
+    },
+    "eval-02": {
+      "id": "eval-02",
+      "name": "scenario_utc_vs_ist_bug",
+      "expected_category": "bug",
+      "predicted_category": "bug",
+      "correct": true,
+      "status": "classified",
+      "confidence": 0.93,
+      "model_used": "openai/gpt-oss-120b",
+      "models_invoked": [
+        "openai/gpt-oss-120b"
+      ],
+      "turns": 1,
+      "repeated_questions": 0,
+      "prompt_tokens": 1433,
+      "completion_tokens": 527,
+      "total_tokens": 1960,
+      "latency_ms": 2016.0,
+      "llm_calls": [
+        {
+          "event_type": "llm_call",
+          "model_used": "openai/gpt-oss-120b",
+          "prompt_tokens": 414,
+          "completion_tokens": 236,
+          "total_tokens": 650,
+          "latency_ms": 1063.0,
+          "details": {
+            "error": null,
+            "phase": "primary",
+            "success": true,
+            "status_code": 200
+          }
+        },
+        {
+          "event_type": "llm_call",
+          "model_used": "openai/gpt-oss-120b",
+          "prompt_tokens": 1019,
+          "completion_tokens": 291,
+          "total_tokens": 1310,
+          "latency_ms": 953.0,
+          "details": {
+            "error": null,
+            "phase": "primary",
+            "success": true,
+            "status_code": 200
+          }
+        }
+      ],
+      "reasoning": "The observed behavior contradicts expected daily reporting logic for IST dates, indicating a bug in date handling or timezone conversion.",
+      "error": null,
+      "completed": true
+    },
+    "eval-03": {
+      "id": "eval-03",
+      "name": "scenario_calling_restriction_policy",
+      "expected_category": "config_or_operational",
+      "predicted_category": "config_or_operational",
+      "correct": true,
+      "status": "classified",
+      "confidence": 0.96,
+      "model_used": "openai/gpt-oss-120b",
+      "models_invoked": [
+        "openai/gpt-oss-120b"
+      ],
+      "turns": 1,
+      "repeated_questions": 0,
+      "prompt_tokens": 1469,
+      "completion_tokens": 527,
+      "total_tokens": 1996,
+      "latency_ms": 3703.0,
+      "llm_calls": [
+        {
+          "event_type": "llm_call",
+          "model_used": "openai/gpt-oss-120b",
+          "prompt_tokens": 402,
+          "completion_tokens": 256,
+          "total_tokens": 658,
+          "latency_ms": 2500.0,
+          "details": {
+            "error": null,
+            "phase": "primary",
+            "success": true,
+            "status_code": 200
+          }
+        },
+        {
+          "event_type": "llm_call",
+          "model_used": "openai/gpt-oss-120b",
+          "prompt_tokens": 1067,
+          "completion_tokens": 271,
+          "total_tokens": 1338,
+          "latency_ms": 1203.0,
+          "details": {
+            "error": null,
+            "phase": "primary",
+            "success": true,
+            "status_code": 200
+          }
+        }
+      ],
+      "reasoning": "The 403 response aligns with the documented outbound calling compliance rule that blocks calls during the overnight window, which includes 8\u202fPM IST",
+      "error": null,
+      "completed": true
+    },
+    "eval-04": {
+      "id": "eval-04",
+      "name": "scenario_csv_export_feature",
+      "expected_category": "feature",
+      "predicted_category": "feature",
+      "correct": true,
+      "status": "needs_info",
+      "confidence": 0.78,
+      "model_used": "openai/gpt-oss-120b",
+      "models_invoked": [
+        "openai/gpt-oss-120b"
+      ],
+      "turns": 2,
+      "repeated_questions": 0,
+      "prompt_tokens": 2866,
+      "completion_tokens": 1118,
+      "total_tokens": 3984,
+      "latency_ms": 4313.0,
+      "llm_calls": [
+        {
+          "event_type": "llm_call",
+          "model_used": "openai/gpt-oss-120b",
+          "prompt_tokens": 392,
+          "completion_tokens": 320,
+          "total_tokens": 712,
+          "latency_ms": 1219.0,
+          "details": {
+            "error": null,
+            "phase": "primary",
+            "success": true,
+            "status_code": 200
+          }
+        },
+        {
+          "event_type": "llm_call",
+          "model_used": "openai/gpt-oss-120b",
+          "prompt_tokens": 1000,
+          "completion_tokens": 257,
+          "total_tokens": 1257,
+          "latency_ms": 1016.0,
+          "details": {
+            "error": null,
+            "phase": "primary",
+            "success": true,
+            "status_code": 200
+          }
+        },
+        {
+          "event_type": "llm_call",
+          "model_used": "openai/gpt-oss-120b",
+          "prompt_tokens": 535,
+          "completion_tokens": 223,
+          "total_tokens": 758,
+          "latency_ms": 1016.0,
+          "details": {
+            "error": null,
+            "phase": "primary",
+            "success": true,
+            "status_code": 200
+          }
+        },
+        {
+          "event_type": "llm_call",
+          "model_used": "openai/gpt-oss-120b",
+          "prompt_tokens": 939,
+          "completion_tokens": 318,
+          "total_tokens": 1257,
+          "latency_ms": 1062.0,
+          "details": {
+            "error": null,
+            "phase": "primary",
+            "success": true,
+            "status_code": 200
+          }
+        }
+      ],
+      "reasoning": "The request is for a capability that does not exist, matching the definition of a feature request.",
+      "error": null,
+      "completed": true
+    },
+    "eval-05": {
+      "id": "eval-05",
+      "name": "scenario_duplicate_reversed_payments",
+      "expected_category": "duplicate",
+      "predicted_category": "bug",
+      "correct": false,
+      "status": "needs_info",
+      "confidence": 0.72,
+      "model_used": "openai/gpt-oss-120b",
+      "models_invoked": [
+        "openai/gpt-oss-120b"
+      ],
+      "turns": 2,
+      "repeated_questions": 0,
+      "prompt_tokens": 3852,
+      "completion_tokens": 952,
+      "total_tokens": 4804,
+      "latency_ms": 6077.0,
+      "llm_calls": [
+        {
+          "event_type": "llm_call",
+          "model_used": "openai/gpt-oss-120b",
+          "prompt_tokens": 397,
+          "completion_tokens": 222,
+          "total_tokens": 619,
+          "latency_ms": 906.0,
+          "details": {
+            "error": null,
+            "phase": "primary",
+            "success": true,
+            "status_code": 200
+          }
+        },
+        {
+          "event_type": "llm_call",
+          "model_used": "openai/gpt-oss-120b",
+          "prompt_tokens": 1400,
+          "completion_tokens": 272,
+          "total_tokens": 1672,
+          "latency_ms": 2812.0,
+          "details": {
+            "error": null,
+            "phase": "primary",
+            "success": true,
+            "status_code": 200
+          }
+        },
+        {
+          "event_type": "llm_call",
+          "model_used": "openai/gpt-oss-120b",
+          "prompt_tokens": 522,
+          "completion_tokens": 186,
+          "total_tokens": 708,
+          "latency_ms": 1000.0,
+          "details": {
+            "error": null,
+            "phase": "primary",
+            "success": true,
+            "status_code": 200
+          }
+        },
+        {
+          "event_type": "llm_call",
+          "model_used": "openai/gpt-oss-120b",
+          "prompt_tokens": 1533,
+          "completion_tokens": 272,
+          "total_tokens": 1805,
+          "latency_ms": 1359.0,
+          "details": {
+            "error": null,
+            "phase": "primary",
+            "success": true,
+            "status_code": 200
+          }
+        }
+      ],
+      "reasoning": "Docs specify reversed payments must be excluded, but observed behavior includes them, matching known bug pattern; however missing date and environment prevents full confidence.",
+      "error": null,
+      "completed": true
+    },
+    "eval-06": {
+      "id": "eval-06",
+      "name": "user_says_i_dont_know",
+      "expected_category": "bug",
+      "predicted_category": "duplicate",
+      "correct": false,
+      "status": "classified",
+      "confidence": 0.88,
+      "model_used": "openai/gpt-oss-120b",
+      "models_invoked": [
+        "openai/gpt-oss-120b"
+      ],
+      "turns": 2,
+      "repeated_questions": 0,
+      "prompt_tokens": 3300,
+      "completion_tokens": 895,
+      "total_tokens": 4195,
+      "latency_ms": 5422.0,
+      "llm_calls": [
+        {
+          "event_type": "llm_call",
+          "model_used": "openai/gpt-oss-120b",
+          "prompt_tokens": 383,
+          "completion_tokens": 166,
+          "total_tokens": 549,
+          "latency_ms": 984.0,
+          "details": {
+            "error": null,
+            "phase": "primary",
+            "success": true,
+            "status_code": 200
+          }
+        },
+        {
+          "event_type": "llm_call",
+          "model_used": "openai/gpt-oss-120b",
+          "prompt_tokens": 950,
+          "completion_tokens": 242,
+          "total_tokens": 1192,
+          "latency_ms": 1031.0,
+          "details": {
+            "error": null,
+            "phase": "primary",
+            "success": true,
+            "status_code": 200
+          }
+        },
+        {
+          "event_type": "llm_call",
+          "model_used": "openai/gpt-oss-120b",
+          "prompt_tokens": 482,
+          "completion_tokens": 227,
+          "total_tokens": 709,
+          "latency_ms": 1063.0,
+          "details": {
+            "error": null,
+            "phase": "primary",
+            "success": true,
+            "status_code": 200
+          }
+        },
+        {
+          "event_type": "llm_call",
+          "model_used": "openai/gpt-oss-120b",
+          "prompt_tokens": 1485,
+          "completion_tokens": 260,
+          "total_tokens": 1745,
+          "latency_ms": 2344.0,
+          "details": {
+            "error": null,
+            "phase": "primary",
+            "success": true,
+            "status_code": 200
+          }
+        }
+      ],
+      "reasoning": "The reported issue matches known bug cases where reversed payments are incorrectly counted in collection totals.",
+      "error": null,
+      "completed": true
+    },
+    "eval-07": {
+      "id": "eval-07",
+      "name": "vague_complaint_timezone_clarification",
+      "expected_category": "bug",
+      "predicted_category": "bug",
+      "correct": true,
+      "status": "classified",
+      "confidence": 0.86,
+      "model_used": "openai/gpt-oss-120b",
+      "models_invoked": [
+        "openai/gpt-oss-120b"
+      ],
+      "turns": 2,
+      "repeated_questions": 0,
+      "prompt_tokens": 3442,
+      "completion_tokens": 1201,
+      "total_tokens": 4643,
+      "latency_ms": 6124.0,
+      "llm_calls": [
+        {
+          "event_type": "llm_call",
+          "model_used": "openai/gpt-oss-120b",
+          "prompt_tokens": 380,
+          "completion_tokens": 165,
+          "total_tokens": 545,
+          "latency_ms": 969.0,
+          "details": {
+            "error": "Validation failed: 1 validation error for IntakeExtractionOutput\nmissing_info.5\n  Input should be a valid string [type=string_type, input_value=['broken'], input_type=list]\n    For further information visit https://errors.pydantic.dev/2.12",
+            "phase": "primary",
+            "success": false,
+            "status_code": 200
+          }
+        },
+        {
+          "event_type": "llm_repair",
+          "model_used": "openai/gpt-oss-120b",
+          "prompt_tokens": 537,
+          "completion_tokens": 152,
+          "total_tokens": 689,
+          "latency_ms": 937.0,
+          "details": {
+            "error": null,
+            "phase": "repair",
+            "success": true,
+            "status_code": 200
+          }
+        },
+        {
+          "event_type": "llm_call",
+          "model_used": "openai/gpt-oss-120b",
+          "prompt_tokens": 845,
+          "completion_tokens": 260,
+          "total_tokens": 1105,
+          "latency_ms": 968.0,
+          "details": {
+            "error": null,
+            "phase": "primary",
+            "success": true,
+            "status_code": 200
+          }
+        },
+        {
+          "event_type": "llm_call",
+          "model_used": "openai/gpt-oss-120b",
+          "prompt_tokens": 492,
+          "completion_tokens": 315,
+          "total_tokens": 807,
+          "latency_ms": 2094.0,
+          "details": {
+            "error": null,
+            "phase": "primary",
+            "success": true,
+            "status_code": 200
+          }
+        },
+        {
+          "event_type": "llm_call",
+          "model_used": "openai/gpt-oss-120b",
+          "prompt_tokens": 1188,
+          "completion_tokens": 309,
+          "total_tokens": 1497,
+          "latency_ms": 1156.0,
+          "details": {
+            "error": null,
+            "phase": "primary",
+            "success": true,
+            "status_code": 200
+          }
+        }
+      ],
+      "reasoning": "The observed behavior (wrong date aggregation) violates documented metric specifications, indicating a defect.",
+      "error": null,
+      "completed": true
+    },
+    "eval-08": {
+      "id": "eval-08",
+      "name": "proposed_solution_calling_hours",
+      "expected_category": "config_or_operational",
+      "predicted_category": "config_or_operational",
+      "correct": true,
+      "status": "classified",
+      "confidence": 0.96,
+      "model_used": "openai/gpt-oss-120b",
+      "models_invoked": [
+        "openai/gpt-oss-120b"
+      ],
+      "turns": 1,
+      "repeated_questions": 0,
+      "prompt_tokens": 1437,
+      "completion_tokens": 500,
+      "total_tokens": 1937,
+      "latency_ms": 3718.0,
+      "llm_calls": [
+        {
+          "event_type": "llm_call",
+          "model_used": "openai/gpt-oss-120b",
+          "prompt_tokens": 390,
+          "completion_tokens": 249,
+          "total_tokens": 639,
+          "latency_ms": 1047.0,
+          "details": {
+            "error": null,
+            "phase": "primary",
+            "success": true,
+            "status_code": 200
+          }
+        },
+        {
+          "event_type": "llm_call",
+          "model_used": "openai/gpt-oss-120b",
+          "prompt_tokens": 1047,
+          "completion_tokens": 251,
+          "total_tokens": 1298,
+          "latency_ms": 2671.0,
+          "details": {
+            "error": null,
+            "phase": "primary",
+            "success": true,
+            "status_code": 200
+          }
+        }
+      ],
+      "reasoning": "The user is asking to override an existing documented compliance rule, which is a configurable policy, not a bug or missing feature.",
+      "error": null,
+      "completed": true
+    },
+    "eval-09": {
+      "id": "eval-09",
+      "name": "enhancement_sort_agents_by_amount",
+      "expected_category": "enhancement",
+      "predicted_category": "feature",
+      "correct": false,
+      "status": "classified",
+      "confidence": 0.96,
+      "model_used": "openai/gpt-oss-120b",
+      "models_invoked": [
+        "openai/gpt-oss-120b"
+      ],
+      "turns": 1,
+      "repeated_questions": 0,
+      "prompt_tokens": 1456,
+      "completion_tokens": 528,
+      "total_tokens": 1984,
+      "latency_ms": 2046.0,
+      "llm_calls": [
+        {
+          "event_type": "llm_call",
+          "model_used": "openai/gpt-oss-120b",
+          "prompt_tokens": 398,
+          "completion_tokens": 313,
+          "total_tokens": 711,
+          "latency_ms": 1218.0,
+          "details": {
+            "error": null,
+            "phase": "primary",
+            "success": true,
+            "status_code": 200
+          }
+        },
+        {
+          "event_type": "llm_call",
+          "model_used": "openai/gpt-oss-120b",
+          "prompt_tokens": 1058,
+          "completion_tokens": 215,
+          "total_tokens": 1273,
+          "latency_ms": 828.0,
+          "details": {
+            "error": null,
+            "phase": "primary",
+            "success": true,
+            "status_code": 200
+          }
+        }
+      ],
+      "reasoning": "User asks for a new capability not currently supported: sorting agents by total_collected",
+      "error": null,
+      "completed": true
+    },
+    "eval-10": {
+      "id": "eval-10",
+      "name": "feature_reversal_webhook_alerts",
+      "expected_category": "feature",
+      "predicted_category": "feature",
+      "correct": true,
+      "status": "classified",
+      "confidence": 0.78,
+      "model_used": "openai/gpt-oss-120b",
+      "models_invoked": [
+        "openai/gpt-oss-120b"
+      ],
+      "turns": 2,
+      "repeated_questions": 0,
+      "prompt_tokens": 3322,
+      "completion_tokens": 1000,
+      "total_tokens": 4322,
+      "latency_ms": 5422.0,
+      "llm_calls": [
+        {
+          "event_type": "llm_call",
+          "model_used": "openai/gpt-oss-120b",
+          "prompt_tokens": 388,
+          "completion_tokens": 193,
+          "total_tokens": 581,
+          "latency_ms": 969.0,
+          "details": {
+            "error": null,
+            "phase": "primary",
+            "success": true,
+            "status_code": 200
+          }
+        },
+        {
+          "event_type": "llm_call",
+          "model_used": "openai/gpt-oss-120b",
+          "prompt_tokens": 1151,
+          "completion_tokens": 295,
+          "total_tokens": 1446,
+          "latency_ms": 984.0,
+          "details": {
+            "error": null,
+            "phase": "primary",
+            "success": true,
+            "status_code": 200
+          }
+        },
+        {
+          "event_type": "llm_call",
+          "model_used": "openai/gpt-oss-120b",
+          "prompt_tokens": 487,
+          "completion_tokens": 203,
+          "total_tokens": 690,
+          "latency_ms": 844.0,
+          "details": {
+            "error": null,
+            "phase": "primary",
+            "success": true,
+            "status_code": 200
+          }
+        },
+        {
+          "event_type": "llm_call",
+          "model_used": "openai/gpt-oss-120b",
+          "prompt_tokens": 1296,
+          "completion_tokens": 309,
+          "total_tokens": 1605,
+          "latency_ms": 2625.0,
+          "details": {
+            "error": null,
+            "phase": "primary",
+            "success": true,
+            "status_code": 200
+          }
+        }
+      ],
+      "reasoning": "The user is requesting a capability that does not currently exist (automated webhook for reversed payments), which is a new feature request. Lack of required details prevents immediate implementation.",
+      "error": null,
+      "completed": true
+    },
+    "eval-11": {
+      "id": "eval-11",
+      "name": "enhancement_team_filter",
+      "expected_category": "enhancement",
+      "predicted_category": "feature",
+      "correct": false,
+      "status": "classified",
+      "confidence": 0.96,
+      "model_used": "openai/gpt-oss-120b",
+      "models_invoked": [
+        "openai/gpt-oss-120b"
+      ],
+      "turns": 1,
+      "repeated_questions": 0,
+      "prompt_tokens": 1365,
+      "completion_tokens": 407,
+      "total_tokens": 1772,
+      "latency_ms": 2390.0,
+      "llm_calls": [
+        {
+          "event_type": "llm_call",
+          "model_used": "openai/gpt-oss-120b",
+          "prompt_tokens": 392,
+          "completion_tokens": 192,
+          "total_tokens": 584,
+          "latency_ms": 1140.0,
+          "details": {
+            "error": null,
+            "phase": "primary",
+            "success": true,
+            "status_code": 200
+          }
+        },
+        {
+          "event_type": "llm_call",
+          "model_used": "openai/gpt-oss-120b",
+          "prompt_tokens": 973,
+          "completion_tokens": 215,
+          "total_tokens": 1188,
+          "latency_ms": 1250.0,
+          "details": {
+            "error": null,
+            "phase": "primary",
+            "success": true,
+            "status_code": 200
+          }
+        }
+      ],
+      "reasoning": "The request is for new capability (team filter) not currently documented, fitting the feature category.",
+      "error": null,
+      "completed": true
+    },
+    "eval-12": {
+      "id": "eval-12",
+      "name": "config_log_level_adjustment",
+      "expected_category": "config_or_operational",
+      "predicted_category": "config_or_operational",
+      "correct": true,
+      "status": "classified",
+      "confidence": 0.96,
+      "model_used": "openai/gpt-oss-120b",
+      "models_invoked": [
+        "openai/gpt-oss-120b"
+      ],
+      "turns": 1,
+      "repeated_questions": 0,
+      "prompt_tokens": 1373,
+      "completion_tokens": 412,
+      "total_tokens": 1785,
+      "latency_ms": 2124.0,
+      "llm_calls": [
+        {
+          "event_type": "llm_call",
+          "model_used": "openai/gpt-oss-120b",
+          "prompt_tokens": 392,
+          "completion_tokens": 215,
+          "total_tokens": 607,
+          "latency_ms": 1062.0,
+          "details": {
+            "error": null,
+            "phase": "primary",
+            "success": true,
+            "status_code": 200
+          }
+        },
+        {
+          "event_type": "llm_call",
+          "model_used": "openai/gpt-oss-120b",
+          "prompt_tokens": 981,
+          "completion_tokens": 197,
+          "total_tokens": 1178,
+          "latency_ms": 1062.0,
+          "details": {
+            "error": null,
+            "phase": "primary",
+            "success": true,
+            "status_code": 200
+          }
+        }
+      ],
+      "reasoning": "The user is asking to modify an existing configuration setting, which is an operational change.",
+      "error": null,
+      "completed": true
+    },
+    "eval-13": {
+      "id": "eval-13",
+      "name": "reclassification_calling_time_corrected",
+      "expected_category": "config_or_operational",
+      "predicted_category": "config_or_operational",
+      "correct": true,
+      "status": "classified",
+      "confidence": 0.94,
+      "model_used": "openai/gpt-oss-120b",
+      "models_invoked": [
+        "openai/gpt-oss-120b"
+      ],
+      "turns": 2,
+      "repeated_questions": 0,
+      "prompt_tokens": 3409,
+      "completion_tokens": 1185,
+      "total_tokens": 4594,
+      "latency_ms": 6485.0,
+      "llm_calls": [
+        {
+          "event_type": "llm_call",
+          "model_used": "openai/gpt-oss-120b",
+          "prompt_tokens": 395,
+          "completion_tokens": 219,
+          "total_tokens": 614,
+          "latency_ms": 1203.0,
+          "details": {
+            "error": null,
+            "phase": "primary",
+            "success": true,
+            "status_code": 200
+          }
+        },
+        {
+          "event_type": "llm_call",
+          "model_used": "openai/gpt-oss-120b",
+          "prompt_tokens": 1056,
+          "completion_tokens": 377,
+          "total_tokens": 1433,
+          "latency_ms": 1360.0,
+          "details": {
+            "error": null,
+            "phase": "primary",
+            "success": true,
+            "status_code": 200
+          }
+        },
+        {
+          "event_type": "llm_call",
+          "model_used": "openai/gpt-oss-120b",
+          "prompt_tokens": 564,
+          "completion_tokens": 236,
+          "total_tokens": 800,
+          "latency_ms": 2516.0,
+          "details": {
+            "error": null,
+            "phase": "primary",
+            "success": true,
+            "status_code": 200
+          }
+        },
+        {
+          "event_type": "llm_call",
+          "model_used": "openai/gpt-oss-120b",
+          "prompt_tokens": 1394,
+          "completion_tokens": 353,
+          "total_tokens": 1747,
+          "latency_ms": 1406.0,
+          "details": {
+            "error": null,
+            "phase": "primary",
+            "success": true,
+            "status_code": 200
+          }
+        }
+      ],
+      "reasoning": "The 403 is intentional per the documented calling compliance policy; the request was made during the blocked window, so the behavior matches configuration.",
+      "error": null,
+      "completed": true
+    },
+    "eval-14": {
+      "id": "eval-14",
+      "name": "proposed_solution_new_retry_feature",
+      "expected_category": "feature",
+      "predicted_category": "feature",
+      "correct": true,
+      "status": "needs_info",
+      "confidence": 0.62,
+      "model_used": "openai/gpt-oss-120b",
+      "models_invoked": [
+        "openai/gpt-oss-120b"
+      ],
+      "turns": 2,
+      "repeated_questions": 0,
+      "prompt_tokens": 3439,
+      "completion_tokens": 1088,
+      "total_tokens": 4527,
+      "latency_ms": 5438.0,
+      "llm_calls": [
+        {
+          "event_type": "llm_call",
+          "model_used": "openai/gpt-oss-120b",
+          "prompt_tokens": 384,
+          "completion_tokens": 254,
+          "total_tokens": 638,
+          "latency_ms": 1891.0,
+          "details": {
+            "error": null,
+            "phase": "primary",
+            "success": true,
+            "status_code": 200
+          }
+        },
+        {
+          "event_type": "llm_call",
+          "model_used": "openai/gpt-oss-120b",
+          "prompt_tokens": 1193,
+          "completion_tokens": 285,
+          "total_tokens": 1478,
+          "latency_ms": 953.0,
+          "details": {
+            "error": null,
+            "phase": "primary",
+            "success": true,
+            "status_code": 200
+          }
+        },
+        {
+          "event_type": "llm_call",
+          "model_used": "openai/gpt-oss-120b",
+          "prompt_tokens": 497,
+          "completion_tokens": 231,
+          "total_tokens": 728,
+          "latency_ms": 1328.0,
+          "details": {
+            "error": null,
+            "phase": "primary",
+            "success": true,
+            "status_code": 200
+          }
+        },
+        {
+          "event_type": "llm_call",
+          "model_used": "openai/gpt-oss-120b",
+          "prompt_tokens": 1365,
+          "completion_tokens": 318,
+          "total_tokens": 1683,
+          "latency_ms": 1266.0,
+          "details": {
+            "error": null,
+            "phase": "primary",
+            "success": true,
+            "status_code": 200
+          }
+        }
+      ],
+      "reasoning": "The request is for a new capability (bulk retry) not currently supported, matching the 'feature' category, but missing key details prevents higher confidence.",
+      "error": null,
+      "completed": true
+    },
+    "eval-15": {
+      "id": "eval-15",
+      "name": "duplicate_reversed_payment_chargeback",
+      "expected_category": "duplicate",
+      "predicted_category": "duplicate",
+      "correct": true,
+      "status": "classified",
+      "confidence": 0.88,
+      "model_used": "openai/gpt-oss-120b",
+      "models_invoked": [
+        "openai/gpt-oss-120b"
+      ],
+      "turns": 1,
+      "repeated_questions": 0,
+      "prompt_tokens": 1845,
+      "completion_tokens": 510,
+      "total_tokens": 2355,
+      "latency_ms": 3702.0,
+      "llm_calls": [
+        {
+          "event_type": "llm_call",
+          "model_used": "openai/gpt-oss-120b",
+          "prompt_tokens": 394,
+          "completion_tokens": 194,
+          "total_tokens": 588,
+          "latency_ms": 2468.0,
+          "details": {
+            "error": null,
+            "phase": "primary",
+            "success": true,
+            "status_code": 200
+          }
+        },
+        {
+          "event_type": "llm_call",
+          "model_used": "openai/gpt-oss-120b",
+          "prompt_tokens": 1451,
+          "completion_tokens": 316,
+          "total_tokens": 1767,
+          "latency_ms": 1234.0,
+          "details": {
+            "error": null,
+            "phase": "primary",
+            "success": true,
+            "status_code": 200
+          }
+        }
+      ],
+      "reasoning": "User reports reversed payment appearing in daily total, which contradicts documented behavior and matches existing classified duplicate case",
+      "error": null,
+      "completed": true
+    }
+  },
+  "updated_at": "2026-12-12T18:54:51.413584+00:00"
+}
