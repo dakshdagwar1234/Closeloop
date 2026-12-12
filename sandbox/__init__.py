@@ -1,0 +1,1 @@
+"""Sandbox collections application package."""

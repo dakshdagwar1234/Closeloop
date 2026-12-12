@@ -1,0 +1,12 @@
+calling_window:
+  timezone: "Asia/Kolkata"
+  blocked_start: "19:00"
+  blocked_end: "08:00"
+  reason: "Outbound collection calls are restricted between 19:00 and 08:00 IST per compliance policy."
+
+logging:
+  file_path: "sandbox/logs/collections.log"
+  level: "INFO"
+
+database:
+  path: "sandbox/data/collections.db"
