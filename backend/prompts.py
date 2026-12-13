@@ -152,3 +152,178 @@ def build_classification_messages(
         {"role": "system", "content": CLASSIFICATION_SYSTEM_PROMPT},
         {"role": "user", "content": json.dumps(payload, ensure_ascii=True)},
     ]
+
+
+
+INVESTIGATION_PLAN_SYSTEM_PROMPT = """You are the CloseLoop bug & behavior investigator.
+Given a complaint, extracted facts, and the list of readable files inside sandbox/, plan bounded read-only tool calls to inspect specifications, code, logs, and SQLite rows.
+Return ONLY valid JSON:
+{
+  "doc_paths": ["up to 3 sandbox doc/config paths"],
+  "code_reads": [{"path": "sandbox/...", "start_line": 1, "end_line": 120}],
+  "sql_queries": ["up to 3 read-only SELECT queries"],
+  "log_queries": ["up to 2 short keyword strings"]
+}
+
+Rules:
+- Only access paths inside sandbox/ from the provided file list.
+- sql_queries MUST be single-statement SELECT queries (SQLite tables: agents, customers, payments, call_attempts).
+- Keep reads focused on relevant handlers and documentation."""
+
+
+INVESTIGATION_VERDICT_SYSTEM_PROMPT = """You are the CloseLoop root-cause analyst.
+Compare documented expected behavior against actual code, SQLite rows, and logs.
+Return ONLY valid JSON:
+{
+  "verdict": "confirmed_bug|intentional_behavior|not_reproducible|cannot_verify",
+  "final_category": "bug|feature|enhancement|config_or_operational|duplicate",
+  "confidence": 0.0-1.0,
+  "expected_behavior": "what sandbox docs/config specify",
+  "actual_behavior": "what code, DB rows, and logs actually show",
+  "root_cause": "root cause citing exact file, line numbers, DB rows, and/or logs",
+  "cited_evidence": [{"source": "file:lines or table or log", "detail": "concrete observation"}],
+  "hypothesis": "concise fix hypothesis if confirmed_bug, else null"
+}
+
+Strict Rules:
+- Check ALL rules in the relevant specification doc (e.g., status filters, timezone/date boundaries, policy windows) against the code and DB rows so no contributing discrepancy is missed.
+- If the complaint matches an intentional documented rule/config (e.g. compliance calling window), verdict MUST be "intentional_behavior" and final_category MUST be "config_or_operational".
+- Only cite files, line numbers, rows, and log entries actually present in the provided evidence."""
+
+
+REPRO_TEST_SYSTEM_PROMPT = """You write a standalone pytest reproduction test inside sandbox/tests/ verifying documented expected behavior against the actual sandbox service.
+Return ONLY valid JSON:
+{
+  "filename": "test_repro_<short_topic>.py",
+  "test_code": "complete valid Python pytest file"
+}
+
+Rules:
+- Use FastAPI TestClient(app) with an isolated tmp_path SQLite database (using seed_database(db_path=..., log_file_path=...) or explicit SQLite setup) and app.dependency_overrides[get_config] (always restoring overrides in finally).
+- Assert the exact documented expected behavior so the test FAILS on the unpatched code and PASSES once every identified discrepancy is fixed.
+- Use hand-calculated expected assertions, not values computed by the app.
+- Never reference evals/, docs/ at repo root, or files outside sandbox/. Keep the test fast and self-contained."""
+
+
+PATCH_SYSTEM_PROMPT = """You write minimal, accurate fixes for confirmed bugs inside sandbox/ source files.
+Return ONLY valid JSON:
+{
+  "hypothesis": "concise statement of why this edit fixes the root cause",
+  "summary": "short summary of the change",
+  "edits": [
+    {"file_path": "sandbox/...", "old_text": "exact verbatim text from code snippet", "new_text": "replacement text"}
+  ]
+}
+
+Strict Rules:
+- old_text MUST match verbatim lines from the provided code snippet so search-and-replace succeeds cleanly.
+- NEVER edit or delete existing tests (sandbox/tests/*), sandbox/config.yaml, sandbox/docs/*, or files outside sandbox/.
+- Address every discrepancy in the root cause and any failed test feedback."""
+
+
+def build_investigation_plan_messages(
+    *,
+    title: str,
+    messages: list[dict[str, Any]],
+    known_facts: list[dict[str, Any]],
+    available_files: list[str],
+) -> list[dict[str, str]]:
+    convo = [
+        {"role": m["role"], "turn": m["turn_number"], "text": m["content"][:350]}
+        for m in messages[-6:]
+    ]
+    payload = {
+        "title": title,
+        "known_facts": {f["fact_key"]: f["fact_value"] for f in known_facts},
+        "available_sandbox_files": available_files,
+        "conversation": convo,
+    }
+    return [
+        {"role": "system", "content": INVESTIGATION_PLAN_SYSTEM_PROMPT},
+        {"role": "user", "content": json.dumps(payload, ensure_ascii=True)},
+    ]
+
+
+def build_investigation_verdict_messages(
+    *,
+    title: str,
+    messages: list[dict[str, Any]],
+    known_facts: list[dict[str, Any]],
+    prior_category: Optional[str],
+    docs_contents: list[dict[str, Any]],
+    code_excerpts: list[dict[str, Any]],
+    db_results: list[dict[str, Any]],
+    log_entries: list[dict[str, Any]],
+) -> list[dict[str, str]]:
+    convo = [
+        {"role": m["role"], "turn": m["turn_number"], "text": m["content"][:300]}
+        for m in messages[-6:]
+    ]
+    payload = {
+        "title": title,
+        "prior_category": prior_category,
+        "known_facts": {f["fact_key"]: f["fact_value"] for f in known_facts},
+        "conversation": convo,
+        "docs": docs_contents,
+        "code": code_excerpts,
+        "database_queries": db_results,
+        "logs": log_entries,
+    }
+    return [
+        {"role": "system", "content": INVESTIGATION_VERDICT_SYSTEM_PROMPT},
+        {"role": "user", "content": json.dumps(payload, ensure_ascii=True)},
+    ]
+
+
+def build_repro_test_messages(
+    *,
+    expected_behavior: str,
+    actual_behavior: str,
+    root_cause: str,
+    cited_evidence: list[dict[str, Any]],
+    code_excerpts: list[dict[str, Any]],
+    test_pattern_excerpt: str,
+    seed_excerpt: str,
+    prior_feedback: Optional[str] = None,
+) -> list[dict[str, str]]:
+    payload = {
+        "expected_behavior": expected_behavior,
+        "actual_behavior": actual_behavior,
+        "root_cause": root_cause,
+        "cited_evidence": cited_evidence,
+        "code": code_excerpts,
+        "seed_excerpt": seed_excerpt,
+        "existing_test_pattern": test_pattern_excerpt,
+        "prior_feedback": prior_feedback,
+    }
+    return [
+        {"role": "system", "content": REPRO_TEST_SYSTEM_PROMPT},
+        {"role": "user", "content": json.dumps(payload, ensure_ascii=True)},
+    ]
+
+
+def build_patch_messages(
+    *,
+    expected_behavior: str,
+    root_cause: str,
+    cited_evidence: list[dict[str, Any]],
+    code_excerpts: list[dict[str, Any]],
+    repro_test_code: str,
+    repro_failure_output: str,
+    attempt_number: int,
+    previous_failures: list[dict[str, Any]],
+) -> list[dict[str, str]]:
+    payload = {
+        "attempt_number": attempt_number,
+        "expected_behavior": expected_behavior,
+        "root_cause": root_cause,
+        "cited_evidence": cited_evidence,
+        "code": code_excerpts,
+        "repro_test_code": repro_test_code[:2200],
+        "repro_failure_output": repro_failure_output[-1200:],
+        "previous_failed_attempts": previous_failures[-2:],
+    }
+    return [
+        {"role": "system", "content": PATCH_SYSTEM_PROMPT},
+        {"role": "user", "content": json.dumps(payload, ensure_ascii=True)},
+    ]

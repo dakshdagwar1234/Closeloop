@@ -1,0 +1,122 @@
+{
+  "started_at": "2026-12-13T03:47:58.076756+00:00",
+  "scenarios": {
+    "step3-wrong-collections": {
+      "scenario_id": "step3-wrong-collections",
+      "name": "wrong_collection_numbers",
+      "case_id": "evalstep3-93ec16ea",
+      "status": "resolved",
+      "verdict": "confirmed_bug",
+      "final_category": "bug",
+      "retry_count": 1,
+      "demo_wrong_first_patch": false,
+      "demo_flag_logged": false,
+      "patch_failures_logged": [
+        {
+          "output": "ocs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html\n=========================== short test summary info ===========================\nFAILED sandbox/tests/test_repro_dashboard_ist_business_day.py::test_dashboard_ist_business_day_counts_success_only\nFAILED sandbox/tests/test_sandbox.py::test_dashboard_collections_response_shape\nFAILED sandbox/tests/test_sandbox.py::test_dashboard_excludes_failed_payments\n=================== 3 failed, 6 passed, 1 warning in 2.37s ====================",
+          "attempt": 1,
+          "hypothesis": "The query filtered by DATE(p.paid_at) and included reversed payments, causing incorrect aggregation and ignoring IST business\u2011day boundaries. Replacing it with UTC timestamp range computed from the IST business day and filtering only status='success' aligns the logic with the documented requirements, fixing the totals.",
+          "returncode": 1
+        }
+      ],
+      "pr_url": "https://github.com/dakshdagwar1234/Closeloop/pull/1",
+      "pr_branch": "closeloop/fix-3-93ec16ea-369a",
+      "patched_paths": [
+        "sandbox/main.py",
+        "sandbox/tests/test_repro_dashboard_ist_business_day.py"
+      ],
+      "root_cause": "sandbox/main.py:96-98 uses DATE(p.paid_at) = ? and p.status IN ('success','reversed') causing inclusion of reversed payments and wrong day boundaries. No IST conversion is performed as required by docs/dashboard_metrics.md lines 17-24.",
+      "repro_test_output": "t.toml\nplugins: anyio-4.16.0, langsmith-0.14.17, mock-3.14.0\ncollecting ... collected 1 item\n\nsandbox/tests/test_repro_dashboard_ist_business_day.py::test_dashboard_ist_business_day_counts_success_only FAILED [100%]\n\n================================== FAILURES ===================================\n_____________ test_dashboard_ist_business_day_counts_success_only _____________\nsandbox\\tests\\test_repro_dashboard_ist_business_day.py:78: in test_dashboard_ist_business_day_counts_success_only\n    assert actual == expected, f\"Agent {aid} total_collected {actual} != expected {expected}\"\nE   AssertionError: Agent 1 total_collected 1400.0 != expected 1000.0\nE   assert 1400.0 == 1000.0\n============================== warnings summary ===============================\n..\\..\\Programs\\Python\\Python310\\lib\\site-packages\\starlette\\testclient.py:40\n  C:\\Users\\daksh\\AppData\\Local\\Programs\\Python\\Python310\\lib\\site-packages\\starlette\\testclient.py:40: DeprecationWarning: The anyio.abc.BlockingPortal alias is deprecated, use anyio.from_thread.BlockingPortal instead.\n    _PortalFactoryType = typing.Callable[[], typing.ContextManager[anyio.abc.BlockingPortal]]\n\n-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html\n=========================== short test summary info ===========================\nFAILED sandbox/tests/test_repro_dashboard_ist_business_day.py::test_dashboard_ist_business_day_counts_success_only\n======================== 1 failed, 1 warning in 1.44s =========================",
+      "verification_test_output": "============================= test session starts =============================\nplatform win32 -- Python 3.10.0, pytest-8.3.3, pluggy-1.6.0 -- C:\\Users\\daksh\\AppData\\Local\\Programs\\Python\\Python310\\python.exe\ncachedir: .pytest_cache\nrootdir: C:\\Users\\daksh\\AppData\\Local\\Temp\\closeloop_evalstep_xifzw7i5\nconfigfile: pyproject.toml\nplugins: anyio-4.16.0, langsmith-0.14.17, mock-3.14.0\ncollecting ... collected 9 items\n\nsandbox/tests/test_repro_dashboard_ist_business_day.py::test_dashboard_ist_business_day_counts_success_only PASSED [ 11%]\nsandbox/tests/test_sandbox.py::test_health PASSED                        [ 22%]\nsandbox/tests/test_sandbox.py::test_dashboard_collections_response_shape PASSED [ 33%]\nsandbox/tests/test_sandbox.py::test_dashboard_excludes_failed_payments PASSED [ 44%]\nsandbox/tests/test_sandbox.py::test_dashboard_requires_valid_date PASSED [ 55%]\nsandbox/tests/test_sandbox.py::test_start_call_allowed_during_business_hours PASSED [ 66%]\nsandbox/tests/test_sandbox.py::test_start_call_blocked_during_restricted_hours PASSED [ 77%]\nsandbox/tests/test_sandbox.py::test_start_call_missing_entities_returns_404 PASSED [ 88%]\nsandbox/tests/test_sandbox.py::test_seed_is_deterministic PASSED         [100%]\n\n============================== warnings summary ===============================\n..\\..\\Programs\\Python\\Python310\\lib\\site-packages\\starlette\\testclient.py:40\n  C:\\Users\\daksh\\AppData\\Local\\Programs\\Python\\Python310\\lib\\site-packages\\starlette\\testclient.py:40: DeprecationWarning: The anyio.abc.BlockingPortal alias is deprecated, use anyio.from_thread.BlockingPortal instead.\n    _PortalFactoryType = typing.Callable[[], typing.ContextManager[anyio.abc.BlockingPortal]]\n\n-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html\n======================== 9 passed, 1 warning in 3.86s =========================",
+      "hidden_tests": {
+        "ran": true,
+        "passed": true,
+        "returncode": 0,
+        "output": "============================= test session starts =============================\nplatform win32 -- Python 3.10.0, pytest-8.3.3, pluggy-1.6.0 -- C:\\Users\\daksh\\AppData\\Local\\Programs\\Python\\Python310\\python.exe\ncachedir: .pytest_cache\nrootdir: C:\\Users\\daksh\\AppData\\Local\\Temp\\closeloop_hidden_eval_w482dffc\nconfigfile: pyproject.toml\nplugins: anyio-4.16.0, langsmith-0.14.17, mock-3.14.0\ncollecting ... collected 2 items\n\nevals/hidden_tests/test_collections_acceptance.py::test_dashboard_excludes_reversed_payments PASSED [ 50%]\nevals/hidden_tests/test_collections_acceptance.py::test_dashboard_groups_by_ist_business_day PASSED [100%]\n\n============================== warnings summary ===============================\n..\\..\\Programs\\Python\\Python310\\lib\\site-packages\\starlette\\testclient.py:40\n  C:\\Users\\daksh\\AppData\\Local\\Programs\\Python\\Python310\\lib\\site-packages\\starlette\\testclient.py:40: DeprecationWarning: The anyio.abc.BlockingPortal alias is deprecated, use anyio.from_thread.BlockingPortal instead.\n    _PortalFactoryType = typing.Callable[[], typing.ContextManager[anyio.abc.BlockingPortal]]\n\n-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html\n======================== 2 passed, 1 warning in 4.49s ========================="
+      },
+      "llm_calls": 11,
+      "models_used": [
+        "openai/gpt-oss-120b"
+      ],
+      "prompt_tokens": 28993,
+      "completion_tokens": 5677,
+      "total_tokens": 34670,
+      "latency_ms": 21093.0
+    },
+    "step3-calling-7pm": {
+      "scenario_id": "step3-calling-7pm",
+      "name": "calling_7pm_complaint",
+      "case_id": "evalstep3-f9ab3f09",
+      "status": "resolved",
+      "verdict": "intentional_behavior",
+      "final_category": "config_or_operational",
+      "retry_count": 0,
+      "demo_wrong_first_patch": false,
+      "demo_flag_logged": false,
+      "patch_failures_logged": [],
+      "pr_url": null,
+      "pr_branch": null,
+      "patched_paths": [],
+      "root_cause": "sandbox/config.yaml lines 2-4 define blocked_start 19:00 blocked_end 08:00; sandbox/main.py lines 163-177 compute local time and _is_within_blocked_window; lines 179-208 insert blocked record and log warning, enforcing the policy",
+      "repro_test_output": null,
+      "verification_test_output": null,
+      "hidden_tests": null,
+      "llm_calls": 5,
+      "models_used": [
+        "openai/gpt-oss-120b"
+      ],
+      "prompt_tokens": 8819,
+      "completion_tokens": 1147,
+      "total_tokens": 9966,
+      "latency_ms": 6656.0
+    },
+    "step3-demo-failure-flag": {
+      "scenario_id": "step3-demo-failure-flag",
+      "name": "demo_failure_flag_recovery",
+      "case_id": "evalstep3-c75772b1",
+      "status": "needs_human",
+      "verdict": "escalated",
+      "final_category": "bug",
+      "retry_count": 2,
+      "demo_wrong_first_patch": true,
+      "demo_flag_logged": true,
+      "patch_failures_logged": [
+        {
+          "output": "Portal]]\n\n-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html\n=========================== short test summary info ===========================\nFAILED sandbox/tests/test_repro_dashboard_ist.py::test_dashboard_ist_business_day_and_success_filter\nFAILED sandbox/tests/test_sandbox.py::test_dashboard_collections_response_shape\nFAILED sandbox/tests/test_sandbox.py::test_dashboard_excludes_failed_payments\n=================== 3 failed, 6 passed, 1 warning in 2.49s ====================",
+          "attempt": 1,
+          "hypothesis": "[DEMO_WRONG_FIRST_PATCH] The query filtered by calendar date and included reversed payments, ignoring the IST business\u2011day window and status rule, causing extra amounts to be summed. Computing the UTC window for the requested IST date and filtering payments within that range while only counting 'success' fixes the totals.",
+          "returncode": 1
+        },
+        {
+          "reason": "old_text not found verbatim in sandbox/main.py",
+          "attempt": 2
+        },
+        {
+          "reason": "old_text not found verbatim in sandbox/main.py",
+          "attempt": 3
+        }
+      ],
+      "pr_url": null,
+      "pr_branch": null,
+      "patched_paths": [],
+      "root_cause": "In sandbox/main.py line 96 the SQL uses `DATE(p.paid_at) = ?` without converting `paid_at` from UTC to IST and without applying the business\u2011day window. Additionally, line 97 includes `p.status IN ('success', 'reversed')` whereas the spec (dashboard_metrics.md line 11) states only `success` should be counted. This logic causes incorrect daily totals.",
+      "repro_test_output": "\\closeloop_evalstep_3kga9lo4\nconfigfile: pyproject.toml\nplugins: anyio-4.16.0, langsmith-0.14.17, mock-3.14.0\ncollecting ... collected 1 item\n\nsandbox/tests/test_repro_dashboard_ist.py::test_dashboard_ist_business_day_and_success_filter FAILED [100%]\n\n================================== FAILURES ===================================\n_____________ test_dashboard_ist_business_day_and_success_filter ______________\nsandbox\\tests\\test_repro_dashboard_ist.py:79: in test_dashboard_ist_business_day_and_success_filter\n    assert round(agent[\"total_collected\"], 2) == round(expected_agent_totals[aid], 2)\nE   assert 1400.0 == 0.0\nE    +  where 1400.0 = round(1400.0, 2)\nE    +  and   0.0 = round(0.0, 2)\n============================== warnings summary ===============================\n..\\..\\Programs\\Python\\Python310\\lib\\site-packages\\starlette\\testclient.py:40\n  C:\\Users\\daksh\\AppData\\Local\\Programs\\Python\\Python310\\lib\\site-packages\\starlette\\testclient.py:40: DeprecationWarning: The anyio.abc.BlockingPortal alias is deprecated, use anyio.from_thread.BlockingPortal instead.\n    _PortalFactoryType = typing.Callable[[], typing.ContextManager[anyio.abc.BlockingPortal]]\n\n-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html\n=========================== short test summary info ===========================\nFAILED sandbox/tests/test_repro_dashboard_ist.py::test_dashboard_ist_business_day_and_success_filter\n======================== 1 failed, 1 warning in 1.06s =========================",
+      "verification_test_output": "y:73: in app\n    response = await f(request)\n..\\..\\Programs\\Python\\Python310\\lib\\site-packages\\fastapi\\routing.py:301: in app\n    raw_response = await run_endpoint_function(\n..\\..\\Programs\\Python\\Python310\\lib\\site-packages\\fastapi\\routing.py:214: in run_endpoint_function\n    return await run_in_threadpool(dependant.call, **values)\n..\\..\\Programs\\Python\\Python310\\lib\\site-packages\\starlette\\concurrency.py:39: in run_in_threadpool\n    return await anyio.to_thread.run_sync(func, *args)\n..\\..\\Programs\\Python\\Python310\\lib\\site-packages\\anyio\\to_thread.py:65: in run_sync\n    return await get_async_backend().run_sync_in_worker_thread(\n..\\..\\Programs\\Python\\Python310\\lib\\site-packages\\anyio\\_backends\\_asyncio.py:2779: in run_sync_in_worker_thread\n    return await future\n..\\..\\Programs\\Python\\Python310\\lib\\site-packages\\anyio\\_backends\\_asyncio.py:1124: in run\n    result = context.run(func, *args)\nsandbox\\main.py:102: in get_dashboard_collections\n    (ist_start_iso, ist_end_iso),\nE   NameError: name 'ist_start_iso' is not defined\n============================== warnings summary ===============================\n..\\..\\Programs\\Python\\Python310\\lib\\site-packages\\starlette\\testclient.py:40\n  C:\\Users\\daksh\\AppData\\Local\\Programs\\Python\\Python310\\lib\\site-packages\\starlette\\testclient.py:40: DeprecationWarning: The anyio.abc.BlockingPortal alias is deprecated, use anyio.from_thread.BlockingPortal instead.\n    _PortalFactoryType = typing.Callable[[], typing.ContextManager[anyio.abc.BlockingPortal]]\n\n-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html\n=========================== short test summary info ===========================\nFAILED sandbox/tests/test_repro_dashboard_ist.py::test_dashboard_ist_business_day_and_success_filter\nFAILED sandbox/tests/test_sandbox.py::test_dashboard_collections_response_shape\nFAILED sandbox/tests/test_sandbox.py::test_dashboard_excludes_failed_payments\n=================== 3 failed, 6 passed, 1 warning in 2.49s ====================",
+      "hidden_tests": {
+        "ran": false,
+        "passed": false,
+        "output": "No patched files produced."
+      },
+      "llm_calls": 11,
+      "models_used": [
+        "openai/gpt-oss-120b",
+        "openai/gpt-oss-20b"
+      ],
+      "prompt_tokens": 30066,
+      "completion_tokens": 3356,
+      "total_tokens": 33422,
+      "latency_ms": 14328.0
+    }
+  },
+  "updated_at": "2026-12-13T06:03:00.744572+00:00"
+}

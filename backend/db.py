@@ -96,6 +96,39 @@ SCHEMA_STATEMENTS = [
     CREATE INDEX IF NOT EXISTS idx_audit_log_case_created
     ON audit_log (case_id, created_at, id)
     """,
+    """
+    ALTER TABLE cases DROP CONSTRAINT IF EXISTS cases_status_check
+    """,
+    """
+    ALTER TABLE cases ADD CONSTRAINT cases_status_check
+    CHECK (status IN ('open', 'needs_info', 'classified', 'resolved', 'needs_human'))
+    """,
+    """
+    CREATE TABLE IF NOT EXISTS resolutions (
+        id BIGSERIAL PRIMARY KEY,
+        case_id TEXT NOT NULL REFERENCES cases(id) ON DELETE CASCADE,
+        verdict TEXT NOT NULL,
+        expected_behavior TEXT NOT NULL,
+        actual_behavior TEXT NOT NULL,
+        root_cause TEXT NOT NULL,
+        cited_evidence JSONB NOT NULL DEFAULT '[]'::jsonb,
+        hypotheses JSONB NOT NULL DEFAULT '[]'::jsonb,
+        patches JSONB NOT NULL DEFAULT '[]'::jsonb,
+        repro_test_path TEXT,
+        repro_test_output TEXT,
+        verification_test_output TEXT,
+        retry_count INTEGER NOT NULL DEFAULT 0,
+        demo_wrong_first_patch BOOLEAN NOT NULL DEFAULT FALSE,
+        pr_branch TEXT,
+        pr_number INTEGER,
+        pr_url TEXT,
+        created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    )
+    """,
+    """
+    CREATE INDEX IF NOT EXISTS idx_resolutions_case_created
+    ON resolutions (case_id, created_at, id)
+    """,
 ]
 
 
@@ -374,6 +407,75 @@ class PostgresStore:
         with self.connection() as conn:
             rows = conn.execute(
                 "SELECT * FROM audit_log WHERE case_id = %s ORDER BY created_at ASC, id ASC",
+                (case_id,),
+            ).fetchall()
+        return [dict(r) for r in rows]
+
+    def record_resolution(
+        self,
+        case_id: str,
+        *,
+        verdict: str,
+        expected_behavior: str,
+        actual_behavior: str,
+        root_cause: str,
+        cited_evidence: list[dict[str, Any]],
+        hypotheses: list[str],
+        patches: list[dict[str, Any]],
+        repro_test_path: Optional[str] = None,
+        repro_test_output: Optional[str] = None,
+        verification_test_output: Optional[str] = None,
+        retry_count: int = 0,
+        demo_wrong_first_patch: bool = False,
+        pr_branch: Optional[str] = None,
+        pr_number: Optional[int] = None,
+        pr_url: Optional[str] = None,
+    ) -> dict[str, Any]:
+        """Persist an investigation & resolution record."""
+        with self.connection() as conn:
+            row = conn.execute(
+                """
+                INSERT INTO resolutions (
+                    case_id, verdict, expected_behavior, actual_behavior, root_cause,
+                    cited_evidence, hypotheses, patches, repro_test_path,
+                    repro_test_output, verification_test_output, retry_count,
+                    demo_wrong_first_patch, pr_branch, pr_number, pr_url
+                )
+                VALUES (
+                    %s, %s, %s, %s, %s,
+                    %s::jsonb, %s::jsonb, %s::jsonb, %s,
+                    %s, %s, %s,
+                    %s, %s, %s, %s
+                )
+                RETURNING *
+                """,
+                (
+                    case_id,
+                    verdict,
+                    expected_behavior,
+                    actual_behavior,
+                    root_cause,
+                    json.dumps(cited_evidence),
+                    json.dumps(hypotheses),
+                    json.dumps(patches),
+                    repro_test_path,
+                    repro_test_output,
+                    verification_test_output,
+                    retry_count,
+                    demo_wrong_first_patch,
+                    pr_branch,
+                    pr_number,
+                    pr_url,
+                ),
+            ).fetchone()
+        assert row is not None
+        return dict(row)
+
+    def get_resolutions(self, case_id: str) -> list[dict[str, Any]]:
+        """Return chronological investigation/resolution records for a case."""
+        with self.connection() as conn:
+            rows = conn.execute(
+                "SELECT * FROM resolutions WHERE case_id = %s ORDER BY created_at ASC, id ASC",
                 (case_id,),
             ).fetchall()
         return [dict(r) for r in rows]

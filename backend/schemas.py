@@ -18,6 +18,7 @@ CaseStatus = Literal[
     "open",
     "needs_info",
     "classified",
+    "resolved",
     "needs_human",
 ]
 
@@ -89,6 +90,7 @@ class CreateCaseRequest(BaseModel):
 
     message: str = Field(..., min_length=1, max_length=4000)
     title: Optional[str] = Field(default=None, max_length=120)
+    demo_wrong_first_patch: bool = Field(default=False)
 
     @field_validator("message")
     @classmethod
@@ -103,6 +105,7 @@ class AddMessageRequest(BaseModel):
     """Request body for POST /cases/{id}/messages."""
 
     message: str = Field(..., min_length=1, max_length=4000)
+    demo_wrong_first_patch: bool = Field(default=False)
 
     @field_validator("message")
     @classmethod
@@ -111,6 +114,87 @@ class AddMessageRequest(BaseModel):
         if not cleaned:
             raise ValueError("message must not be blank")
         return cleaned
+
+
+class InvestigationReadCodeCall(BaseModel):
+    path: str = Field(..., min_length=1, max_length=150)
+    start_line: int = Field(default=1, ge=1)
+    end_line: int = Field(default=120, ge=1)
+
+
+class InvestigationPlanOutput(BaseModel):
+    """LLM output selecting bounded read-only sandbox investigation actions."""
+
+    doc_paths: list[str] = Field(default_factory=list, max_length=3)
+    code_reads: list[InvestigationReadCodeCall] = Field(default_factory=list, max_length=3)
+    sql_queries: list[str] = Field(default_factory=list, max_length=3)
+    log_queries: list[str] = Field(default_factory=list, max_length=2)
+
+
+class EvidenceCitation(BaseModel):
+    source: str = Field(..., min_length=1, max_length=150)
+    detail: str = Field(..., min_length=1, max_length=400)
+
+
+class InvestigationVerdictOutput(BaseModel):
+    """Validated LLM output summarizing expected vs actual behavior and root cause."""
+
+    verdict: Literal[
+        "confirmed_bug",
+        "intentional_behavior",
+        "not_reproducible",
+        "cannot_verify",
+    ]
+    final_category: CaseCategory
+    confidence: float = Field(..., ge=0.0, le=1.0)
+    expected_behavior: str = Field(..., min_length=5, max_length=600)
+    actual_behavior: str = Field(..., min_length=5, max_length=600)
+    root_cause: str = Field(..., min_length=5, max_length=1200)
+    cited_evidence: list[EvidenceCitation] = Field(..., min_length=1, max_length=8)
+    hypothesis: Optional[str] = Field(default=None, max_length=500)
+
+
+class ReproductionTestOutput(BaseModel):
+    """Validated LLM output generating a standalone pytest reproduction test inside sandbox/tests/."""
+
+    filename: str = Field(..., min_length=5, max_length=80)
+    test_code: str = Field(..., min_length=20, max_length=6000)
+
+
+class CodeEdit(BaseModel):
+    """Exact search-and-replace edit targeting a sandbox source file."""
+
+    file_path: str = Field(..., min_length=1, max_length=150)
+    old_text: str = Field(..., min_length=1, max_length=3000)
+    new_text: str = Field(..., max_length=3000)
+
+
+class CodePatchOutput(BaseModel):
+    """Validated LLM output proposing a targeted fix inside sandbox/."""
+
+    hypothesis: str = Field(..., min_length=5, max_length=500)
+    summary: str = Field(..., min_length=5, max_length=400)
+    edits: list[CodeEdit] = Field(..., min_length=1, max_length=5)
+
+
+class ResolutionRecord(BaseModel):
+    id: int
+    verdict: str
+    expected_behavior: str
+    actual_behavior: str
+    root_cause: str
+    cited_evidence: list[dict]
+    hypotheses: list[str]
+    patches: list[dict]
+    repro_test_path: Optional[str] = None
+    repro_test_output: Optional[str] = None
+    verification_test_output: Optional[str] = None
+    retry_count: int
+    demo_wrong_first_patch: bool
+    pr_branch: Optional[str] = None
+    pr_number: Optional[int] = None
+    pr_url: Optional[str] = None
+    created_at: datetime
 
 
 class MessageRecord(BaseModel):
@@ -171,6 +255,7 @@ class CaseResponse(BaseModel):
     unknown_items: list[FactRecord] = Field(default_factory=list)
     current_classification: Optional[ClassificationRecord] = None
     duplicate_check: Optional[DuplicateCheckRecord] = None
+    resolution: Optional[ResolutionRecord] = None
     classification_history: list[ClassificationRecord] = Field(default_factory=list)
     messages: list[MessageRecord] = Field(default_factory=list)
     audit_log: list[AuditRecord] = Field(default_factory=list)

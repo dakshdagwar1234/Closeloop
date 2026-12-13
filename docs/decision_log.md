@@ -81,3 +81,27 @@
 - **Choice:** Define the five categories purely by general structural criteria in `backend/prompts.py` (`bug`, `enhancement`, `feature`, `config_or_operational`, `duplicate`) without referencing any specific eval wording.
 - **Alternatives Rejected:** Adding case-specific keywords or examples to the prompt.
 - **Why:** Clarifying `enhancement` ("improves or extends an existing capability, e.g. an existing endpoint, response, or screen") vs `feature` ("a capability that does not exist in any form") generalizes cleanly—raising frozen holdout accuracy from 60.0% (`6/10`) to 100.0% (`10/10`) and primary eval accuracy from 73.3% (`11/15`) to 80.0% (`12/15`).
+
+---
+
+## Step 3: Bug Investigation, Verification & GitHub PR Resolution
+
+### 16. Isolated Temporary Sandbox Copies & Secret-Stripped Test Execution
+- **Choice:** Copy `sandbox/` and `pyproject.toml` into `tempfile.TemporaryDirectory` inside `backend/resolver.py` before writing reproduction tests or applying candidate patches, executing `pytest` via `run_tests` with a strict timeout (`25s`) and `stripped_test_env` (omitting `GROQ_API_KEY`, `DATABASE_URL`, `GITHUB_TOKEN`, and all non-OS env vars).
+- **Alternatives Rejected:** Patching files directly in the live working tree on `main` or passing full `os.environ` to test subprocesses.
+- **Why:** Running in an isolated temporary directory preserves the unpatched local `sandbox/` baseline for future evals, prevents partial/failed patches from polluting the repository, and guarantees sandboxed tests cannot read credentials.
+
+### 17. Read-Only SQLite (`?mode=ro`) & Audited Tool Facade (`AuditedSandboxToolbox`)
+- **Choice:** Enforce `file:<path>?mode=ro` URI connections plus single-statement `SELECT`/`WITH` validation (`_validate_select_only_sql`) in `query_database`, `resolve_sandbox_path` containment in `read_code`/`search_logs`, and `AuditedSandboxToolbox` audit logging for every allowed and denied tool invocation.
+- **Alternatives Rejected:** Opening SQLite with default read-write flags or relying on prompt instructions alone to prevent `evals/` or `docs/` access.
+- **Why:** Code-enforced read-only connections and canonical path checks guarantee strict least-privilege boundaries even under malformed or adversarial model outputs.
+
+### 18. GitHub Git Data API PR Creation (Never Pushing to `main` or Merging)
+- **Choice:** Use `GitHubClient.create_branch_commit_and_pr` (GitHub REST blobs/trees/commits/refs/pulls) to push atomic commits strictly to `closeloop/fix-*` branches and open PRs targeting `main`, explicitly rejecting `main`/`master` refs and implementing no merge endpoint.
+- **Alternatives Rejected:** Checking out branches in the local working directory or shelling out to `git push`.
+- **Why:** Using the Git Data API keeps the local repository state untouched and avoids any accidental branch checkout or push to `main`.
+
+### 19. Contiguous `read_code` Slices & Line-Number Prefix Normalization
+- **Choice:** Increase `read_code` `max_chars` to `5500` with accurate truncated `end_line` reporting, read contiguous slices of `sandbox/main.py` during investigation, and strip accidental `N: ` line-number prefixes when matching `old_text` in `ResolutionService`.
+- **Alternatives Rejected:** Returning truncated snippets with misleading `end_line` bounds or using fuzzy diffing.
+- **Why:** Initial Step 3 eval runs showed `3500`-char truncation hid the SQL query in `sandbox/main.py` (`old_text not found verbatim`). Accurate `end_line` tracking and contiguous reads fixed `step3-wrong-collections` (`PR #1`, both hidden tests passing), while fallback `openai/gpt-oss-20b` under `429` daily limits still escalated on exact `old_text` matching in `step3-demo-failure-flag`—highlighting multi-line edit matching on smaller fallback models as a remaining limitation.

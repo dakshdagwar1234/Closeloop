@@ -22,6 +22,8 @@ class Settings(BaseSettings):
     groq_max_429_retries: int = 3
     database_url: str = ""
     github_token: str = ""
+    github_repo: str = "dakshdagwar1234/Closeloop"
+    test_timeout_seconds: int = 25
     sandbox_root: Path = REPO_ROOT / "sandbox"
 
     model_config = SettingsConfigDict(

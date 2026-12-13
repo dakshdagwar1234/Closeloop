@@ -8,13 +8,17 @@ import pytest
 
 from backend.config import settings
 from backend.db import PostgresStore
+from backend.github_client import GitHubClient
 from backend.graph import IntakeWorkflowService
 from backend.llm import LLMCallAttempt, LLMCallFailedError, LLMResult
-from backend.main import app, get_store, get_workflow_service
+from backend.main import app, get_resolution_service, get_store, get_workflow_service
+from backend.resolver import ResolutionService
 from backend.schemas import (
     ClassificationDecisionOutput,
     DuplicateCheckOutput,
     IntakeExtractionOutput,
+    InvestigationPlanOutput,
+    InvestigationVerdictOutput,
 )
 from evals.intake.run_eval import cleanup_eval_data
 
@@ -60,7 +64,7 @@ class FakeLLM:
         )
 
 
-@pytest.fixture()
+@pytest.fixture(scope="module")
 def pg_store():
     if not settings.database_url:
         pytest.skip("DATABASE_URL not configured")
@@ -90,8 +94,14 @@ def pg_store():
 
 def _make_client(store: PostgresStore, fake_llm: FakeLLM) -> TestClient:
     workflow = IntakeWorkflowService(store=store, llm=fake_llm)
+    resolver = ResolutionService(
+        store=store,
+        llm=fake_llm,
+        github_client=GitHubClient(token="dummy", repo="owner/repo"),
+    )
     app.dependency_overrides[get_store] = lambda: store
     app.dependency_overrides[get_workflow_service] = lambda: workflow
+    app.dependency_overrides[get_resolution_service] = lambda: resolver
     return TestClient(app)
 
 
@@ -105,6 +115,26 @@ def test_calling_restriction_checked_against_docs_and_reclassified_on_new_facts(
                 is_duplicate=False,
                 matched_case_id=None,
                 reason="Different underlying issue from any prior cases.",
+            )
+        if model_cls is InvestigationPlanOutput:
+            return InvestigationPlanOutput(
+                doc_paths=["sandbox/docs/calling_compliance.md", "sandbox/config.yaml"],
+                code_reads=[{"path": "sandbox/main.py", "start_line": 120, "end_line": 240}],
+                sql_queries=[],
+                log_queries=["call_blocked"],
+            )
+        if model_cls is InvestigationVerdictOutput:
+            return InvestigationVerdictOutput(
+                verdict="intentional_behavior",
+                final_category="config_or_operational",
+                confidence=0.95,
+                expected_behavior="Calls are blocked from 19:00 to 08:00 IST per sandbox/docs/calling_compliance.md.",
+                actual_behavior="POST /calls enforces blocked_start=19:00 and blocked_end=08:00 from sandbox/config.yaml.",
+                root_cause="Intentional compliance window configured in sandbox/config.yaml lines 1-5.",
+                cited_evidence=[
+                    {"source": "sandbox/config.yaml:1-5", "detail": "blocked_start 19:00, blocked_end 08:00"},
+                ],
+                hypothesis=None,
             )
         turn = payload["turn_count"]
         if model_cls is IntakeExtractionOutput:
@@ -160,16 +190,18 @@ def test_calling_restriction_checked_against_docs_and_reclassified_on_new_facts(
         )
         assert r2.status_code == 200
         case2 = r2.json()
-        assert case2["status"] == "classified"
+        assert case2["status"] == "resolved"
         assert case2["turn_count"] == 2
         assert case2["questions"] == []
+        assert case2["resolution"]["verdict"] == "intentional_behavior"
+        assert case2["resolution"]["pr_url"] is None
         assert len(case2["classification_history"]) == 2
         assert case2["classification_history"][0]["is_current"] is False
         assert case2["classification_history"][1]["is_current"] is True
 
         r_get = client.get(f"/cases/{case1['case_id']}")
         assert r_get.status_code == 200
-        assert len(r_get.json()["messages"]) == 4
+        assert len(r_get.json()["messages"]) == 5
         assert any(a["event_type"] == "llm_call" and a["model_used"] == "fake-groq-model" for a in r_get.json()["audit_log"])
     finally:
         app.dependency_overrides.clear()
@@ -185,6 +217,26 @@ def test_never_reasks_unknown_item_and_enforces_max_5_turns_and_max_2_questions(
                 is_duplicate=False,
                 matched_case_id=None,
                 reason="Different underlying issue from any prior cases.",
+            )
+        if model_cls is InvestigationPlanOutput:
+            return InvestigationPlanOutput(
+                doc_paths=["sandbox/docs/calling_compliance.md", "sandbox/config.yaml"],
+                code_reads=[{"path": "sandbox/main.py", "start_line": 120, "end_line": 240}],
+                sql_queries=[],
+                log_queries=["call_blocked"],
+            )
+        if model_cls is InvestigationVerdictOutput:
+            return InvestigationVerdictOutput(
+                verdict="intentional_behavior",
+                final_category="config_or_operational",
+                confidence=0.95,
+                expected_behavior="Calls are blocked from 19:00 to 08:00 IST per sandbox/docs/calling_compliance.md.",
+                actual_behavior="POST /calls enforces blocked_start=19:00 and blocked_end=08:00 from sandbox/config.yaml.",
+                root_cause="Intentional compliance window configured in sandbox/config.yaml lines 1-5.",
+                cited_evidence=[
+                    {"source": "sandbox/config.yaml:1-5", "detail": "blocked_start 19:00, blocked_end 08:00"},
+                ],
+                hypothesis=None,
             )
         turn = payload["turn_count"]
         if model_cls is IntakeExtractionOutput:
