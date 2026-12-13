@@ -4,6 +4,7 @@ from contextlib import asynccontextmanager
 from typing import Any, Optional
 
 from fastapi import Depends, FastAPI, HTTPException
+from fastapi.middleware.cors import CORSMiddleware
 
 from backend.auth import (
     AuthUser,
@@ -17,14 +18,17 @@ from backend.auth import (
     require_roles,
     seed_demo_users,
 )
-from backend.config import settings
+from backend.config import DEV_JWT_FALLBACK, settings
 from backend.db import PostgresStore
 from backend.followup import ApprovalAndFollowupService
 from backend.github_client import GitHubClient
 from backend.graph import IntakeWorkflowService, MAX_TURNS
 from backend.llm import GroqClient
 from backend.prd import PRDService
+from backend.ratelimit import enforce_llm_rate_limit
 from backend.resolver import ResolutionService
+from sandbox.config import load_config as load_sandbox_config
+from sandbox.seed import seed_database as seed_sandbox_database
 from backend.schemas import (
     AddMessageRequest,
     AuditRecord,
@@ -57,8 +61,16 @@ _github_client: Optional[GitHubClient] = None
 
 @asynccontextmanager
 async def lifespan(_: FastAPI):
-    """Initialize Postgres schema/pool, demo users, Groq client, and GitHub client on startup."""
+    """Initialize Postgres schema/pool, demo users, sandbox DB, Groq client, and GitHub client on startup."""
     global _store, _llm_client, _github_client
+    if settings.environment.lower() == "production":
+        if settings.jwt_secret == DEV_JWT_FALLBACK or len(settings.jwt_secret) < 32:
+            raise RuntimeError("Production requires a strong JWT_SECRET (>= 32 characters).")
+
+    sb_cfg = load_sandbox_config()
+    if not sb_cfg.db_path.is_file():
+        seed_sandbox_database(db_path=sb_cfg.db_path, log_file_path=sb_cfg.log_file_path)
+
     if settings.database_url:
         _store = PostgresStore(settings.database_url)
         _store.open()
@@ -84,6 +96,15 @@ app = FastAPI(
     version=settings.app_version,
     description="CloseLoop backend API.",
     lifespan=lifespan,
+)
+
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=settings.cors_origin_list(),
+    allow_origin_regex=settings.cors_origin_regex or None,
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
 )
 
 
@@ -233,11 +254,21 @@ def _build_case_response(
 
 @app.get("/health")
 def health() -> dict[str, str]:
-    """Return service health status."""
+    """Return service and database connectivity health status."""
+    db_status = "unconfigured"
+    if settings.database_url:
+        try:
+            store = get_store()
+            with store.connection() as conn:
+                conn.execute("SELECT 1")
+            db_status = "connected"
+        except Exception:
+            db_status = "error"
     return {
-        "status": "ok",
+        "status": "ok" if db_status != "error" else "degraded",
         "service": settings.app_name,
         "version": settings.app_version,
+        "database": db_status,
     }
 
 
@@ -274,7 +305,7 @@ def list_cases(
 @app.post("/cases", response_model=CaseResponse, status_code=201)
 def create_case(
     payload: CreateCaseRequest,
-    user: AuthUser = Depends(get_authenticated_user),
+    user: AuthUser = Depends(enforce_llm_rate_limit),
     store: PostgresStore = Depends(get_store),
     workflow: IntakeWorkflowService = Depends(get_workflow_service),
     resolver: ResolutionService = Depends(get_resolution_service),
@@ -306,7 +337,7 @@ def create_case(
 def add_case_message(
     case_id: str,
     payload: AddMessageRequest,
-    user: AuthUser = Depends(get_authenticated_user),
+    user: AuthUser = Depends(enforce_llm_rate_limit),
     store: PostgresStore = Depends(get_store),
     workflow: IntakeWorkflowService = Depends(get_workflow_service),
     resolver: ResolutionService = Depends(get_resolution_service),
@@ -351,7 +382,7 @@ def get_case(
 def discover_or_update_prd(
     case_id: str,
     payload: PRDDiscoverRequest = PRDDiscoverRequest(),
-    user: AuthUser = Depends(get_authenticated_user),
+    user: AuthUser = Depends(enforce_llm_rate_limit),
     store: PostgresStore = Depends(get_store),
     prd_service: PRDService = Depends(get_prd_service),
 ) -> PRDVersionRecord:
@@ -392,6 +423,7 @@ def submit_stakeholder_feedback(
     case_id: str,
     payload: StakeholderFeedbackRequest,
     user: AuthUser = Depends(require_roles("stakeholder", "admin")),
+    _rate_limit: AuthUser = Depends(enforce_llm_rate_limit),
     prd_service: PRDService = Depends(get_prd_service),
 ) -> dict[str, Any]:
     """Submit stakeholder input; records conflicts without overwriting when contradictions arise."""
@@ -414,6 +446,7 @@ def resolve_prd_conflict(
     conflict_id: int,
     payload: ConflictResolveRequest,
     user: AuthUser = Depends(require_roles("stakeholder", "admin")),
+    _rate_limit: AuthUser = Depends(enforce_llm_rate_limit),
     prd_service: PRDService = Depends(get_prd_service),
 ) -> dict[str, Any]:
     """Resolve an open stakeholder conflict with an explicit decision and reason."""

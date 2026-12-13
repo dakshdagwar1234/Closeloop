@@ -1,0 +1,39 @@
+services:
+  - type: web
+    name: closeloop-backend
+    runtime: python
+    plan: free
+    buildCommand: pip install -r requirements.txt && python -m sandbox.seed
+    startCommand: uvicorn backend.main:app --host 0.0.0.0 --port $PORT
+    healthCheckPath: /health
+    envVars:
+      - key: ENVIRONMENT
+        value: production
+      - key: GROQ_MODEL
+        value: openai/gpt-oss-120b
+      - key: GROQ_FALLBACK_MODEL
+        value: openai/gpt-oss-20b
+      - key: GITHUB_REPO
+        value: dakshdagwar1234/Closeloop
+      - key: LLM_RATE_LIMIT_PER_MINUTE
+        value: "20"
+      - key: GROQ_API_KEY
+        sync: false
+      - key: DATABASE_URL
+        sync: false
+      - key: GITHUB_TOKEN
+        sync: false
+      - key: JWT_SECRET
+        generateValue: true
+      - key: CORS_ORIGINS
+        sync: false
+      - key: CORS_ORIGIN_REGEX
+        value: https://.*\.vercel\.app
+      - key: DEMO_REQUESTER_PASSWORD
+        sync: false
+      - key: DEMO_STAKEHOLDER_PASSWORD
+        sync: false
+      - key: DEMO_ENGINEER_PASSWORD
+        sync: false
+      - key: DEMO_ADMIN_PASSWORD
+        sync: false

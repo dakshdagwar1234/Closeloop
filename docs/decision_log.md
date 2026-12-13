@@ -134,3 +134,17 @@
 - **Choice:** Share `POST /cases/{id}/confirm` and `POST /cases/{id}/reopen` (requiring `reason`) across both PRD and bug cases, and implement `POST /follow-ups/run` as a deterministic scanner emitting `notifications` (`missing_info_reminder`, `pending_approval_reminder`, `blocker_alert`, `progress_update`) with full `audit_log` entries.
 - **Alternatives Rejected:** Separate confirm/reopen flows for bugs vs PRDs or LLM-driven follow-up polling.
 - **Why:** Unifying confirmation/reopening ensures consistent ownership auditing, and deterministic follow-up scanning incurs zero token cost.
+
+---
+
+## Step 5: Minimal React UI & Production Deployment Preparation
+
+### 25. Marked PRD Proposals & Daily Quota Short-Circuit
+- **Choice:** Update `backend/prd.py` (`PRD_DRAFT_SYSTEM_PROMPT` + `_mark_proposed_items`) so drafted `acceptance_criteria`, `edge_cases`, and `metrics` are explicitly prefixed with `"Proposed - needs stakeholder confirmation"` while unknown `problem`, `users`, `current_process`, and `baseline` remain `"TBD"`. Update `backend/llm.py` (`_is_daily_rate_limit` + `LLMQuotaExhaustedError`) to detect `TPD`/`RPD`/daily `429` limits and switch to `GROQ_FALLBACK_MODEL` immediately without sleeping, returning HTTP `429` (`Groq quota exhausted`) if both models hit quota.
+- **Alternatives Rejected:** Sleeping `3x 65s` on daily quota errors or allowing unlabelled LLM metric guesses.
+- **Why:** Prevents wasting minutes sleeping on exhausted daily quotas and makes unconfirmed PRD targets unmistakable to stakeholders.
+
+### 26. Lightweight Vite + React UI & Security Hardening
+- **Choice:** Build a minimal React + TypeScript + Vite SPA in `frontend/` (`LoginPage`, `CasesPage`, `CaseDetailPage`) with `frontend/vercel.json` SPA rewrites, and add `CORSMiddleware`, env-sourced demo passwords (`DEMO_*_PASSWORD`), production `JWT_SECRET` length enforcement, startup sandbox seeding, DB-checked `/health`, and per-user `SlidingWindowRateLimiter` on all 5 LLM endpoints, configured via `render.yaml`.
+- **Alternatives Rejected:** Heavy UI component libraries, client-side password prefill, or unthrottled LLM routes.
+- **Why:** Keeps the bundle small (`~193 kB` JS), avoids leaking credentials in frontend artifacts, and protects Groq free-tier limits on Render.

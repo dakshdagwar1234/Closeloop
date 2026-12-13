@@ -8,7 +8,7 @@ from fastapi import HTTPException
 from backend.auth import AuthUser
 from backend.db import PostgresStore
 from backend.graph import StructuredLLM, _log_llm_attempts
-from backend.llm import LLMCallFailedError
+from backend.llm import LLMCallFailedError, LLMQuotaExhaustedError
 from backend.schemas import ConflictDetectionLLMOutput, PRDDraftLLMOutput, PRDDocument
 from backend.tools import search_docs
 
@@ -18,7 +18,9 @@ Given a feature/enhancement case, facts, existing sandbox capabilities, stakehol
 1. Challenge any proposed solution (ask why that solution vs underlying problem).
 2. Ask concise discovery questions (up to 4) about missing business problem, target users, current process, and measurable baseline. Never re-ask known or declined items.
 3. Check existing sandbox capabilities and propose 2-3 concrete alternatives (pros/cons).
-4. Draft/update a structured PRD. CRITICAL: Any unknown detail, user group, baseline, metric, or acceptance criterion MUST stay "TBD" — NEVER invent numbers or facts.
+4. Draft/update a structured PRD:
+   - Keep unknown problem, users, current_process, or baseline as "TBD" — NEVER invent facts or baseline numbers.
+   - Draft concrete acceptance_criteria, edge_cases, and metrics derived from the stated request and mark EACH drafted item with "Proposed - needs stakeholder confirmation: ...".
 5. Preserve ALL existing "agreed" requirements and their exact REQ-N IDs from previous_prd unless explicitly changed by a resolved conflict decision.
 
 Return ONLY valid JSON:
@@ -117,20 +119,35 @@ def compute_prd_diff(prev_content: Optional[dict[str, Any]], new_content: dict[s
     }
 
 
+def _mark_proposed_items(items: list[str]) -> list[str]:
+    marker = "Proposed - needs stakeholder confirmation"
+    cleaned = [str(i).strip() for i in items if str(i).strip()]
+    if not cleaned:
+        return [f"{marker}: TBD"]
+    result: list[str] = []
+    for item in cleaned:
+        if marker.lower() in item.lower():
+            result.append(item)
+        else:
+            result.append(f"{marker}: {item}")
+    return result
+
+
 def _preserve_agreed_requirements(
     prev_content: Optional[dict[str, Any]],
     new_prd: PRDDocument,
     *,
     overridden_topics: Optional[list[str]] = None,
 ) -> PRDDocument:
-    """Ensure prior agreed requirements are preserved across versions unless conflict-resolved."""
+    """Ensure prior agreed requirements are preserved and drafted AC/edge cases/metrics are marked."""
     data = new_prd.model_dump()
     for scalar in ("problem", "users", "current_process", "baseline"):
         if not (data.get(scalar) or "").strip():
             data[scalar] = "TBD"
-    for list_field in ("scope", "edge_cases", "acceptance_criteria", "metrics"):
-        if not data.get(list_field):
-            data[list_field] = ["TBD"]
+    if not data.get("scope"):
+        data["scope"] = ["TBD"]
+    for proposed_field in ("edge_cases", "acceptance_criteria", "metrics"):
+        data[proposed_field] = _mark_proposed_items(data.get(proposed_field) or [])
 
     if prev_content:
         prev_reqs = prev_content.get("requirements") or []
@@ -236,6 +253,12 @@ class PRDService:
                 max_completion_tokens=950,
             )
             _log_llm_attempts(self.store, case_id, "prd_agent", res.attempts)
+        except LLMQuotaExhaustedError as exc:
+            _log_llm_attempts(self.store, case_id, "prd_agent", exc.attempts)
+            raise HTTPException(
+                status_code=429,
+                detail=f"Groq quota exhausted: {exc}",
+            ) from exc
         except LLMCallFailedError as exc:
             _log_llm_attempts(self.store, case_id, "prd_agent", exc.attempts)
             raise HTTPException(
@@ -341,6 +364,12 @@ class PRDService:
                 max_completion_tokens=450,
             )
             _log_llm_attempts(self.store, case_id, "prd_agent", res.attempts)
+        except LLMQuotaExhaustedError as exc:
+            _log_llm_attempts(self.store, case_id, "prd_agent", exc.attempts)
+            raise HTTPException(
+                status_code=429,
+                detail=f"Groq quota exhausted: {exc}",
+            ) from exc
         except LLMCallFailedError as exc:
             _log_llm_attempts(self.store, case_id, "prd_agent", exc.attempts)
             raise HTTPException(

@@ -9,6 +9,7 @@ import pytest
 from backend.auth import seed_demo_users
 from backend.config import settings
 from backend.db import PostgresStore
+from backend.ratelimit import llm_rate_limiter
 from backend.github_client import GitHubClient
 from backend.graph import IntakeWorkflowService
 from backend.llm import LLMCallAttempt, LLMResult
@@ -319,7 +320,17 @@ def test_full_prd_versioning_conflicts_approval_tickets_followups_and_reopen(pg_
         v1 = p1.json()
         assert v1["version_number"] == 1
         assert v1["content"]["baseline"] == "TBD"
-        assert v1["content"]["metrics"] == ["TBD"]
+        assert all(
+            "Proposed - needs stakeholder confirmation" in m for m in v1["content"]["metrics"]
+        )
+        assert all(
+            "Proposed - needs stakeholder confirmation" in ac
+            for ac in v1["content"]["acceptance_criteria"]
+        )
+        assert all(
+            "Proposed - needs stakeholder confirmation" in ec
+            for ec in v1["content"]["edge_cases"]
+        )
         assert len(v1["alternatives"]) == 2
 
         # 3. PRD v2 with new info -> diff computed & agreed REQ-1 preserved even when omitted by LLM
@@ -491,4 +502,36 @@ def test_bug_case_uses_same_confirm_and_reopen_flow(pg_store: PostgresStore) -> 
         assert r2.status_code == 200
         assert r2.json()["status"] == "confirmed"
     finally:
+        app.dependency_overrides.clear()
+
+
+def test_llm_endpoint_rate_limit_and_cors_headers(pg_store: PostgresStore, monkeypatch) -> None:
+    app.dependency_overrides[get_store] = lambda: pg_store
+    llm_rate_limiter.reset()
+    monkeypatch.setattr(settings, "llm_rate_limit_per_minute", 2)
+    try:
+        client = TestClient(app)
+        h_req1 = _login(client, "requester1", "requester123")
+
+        cors_resp = client.options(
+            "/cases",
+            headers={
+                "Origin": "https://closeloop-demo.vercel.app",
+                "Access-Control-Request-Method": "POST",
+            },
+        )
+        assert cors_resp.status_code == 200
+        assert cors_resp.headers.get("access-control-allow-origin") == "https://closeloop-demo.vercel.app"
+
+        # Rate limiter dependency triggers 429 on the 3rd LLM request within 60s.
+        for _ in range(2):
+            # Hit /cases/nonexistent/prd (runs rate limiter before 404).
+            r = client.post("/cases/nonexistent/prd", headers=h_req1, json={})
+            assert r.status_code == 404
+
+        blocked = client.post("/cases/nonexistent/prd", headers=h_req1, json={})
+        assert blocked.status_code == 429
+        assert "Retry-After" in blocked.headers
+    finally:
+        llm_rate_limiter.reset()
         app.dependency_overrides.clear()

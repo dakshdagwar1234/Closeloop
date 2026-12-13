@@ -5,7 +5,7 @@ import json
 import httpx
 import pytest
 
-from backend.llm import GroqClient, LLMCallFailedError
+from backend.llm import GroqClient, LLMCallFailedError, LLMQuotaExhaustedError
 from backend.schemas import IntakeExtractionOutput
 
 
@@ -199,3 +199,69 @@ def test_groq_client_raises_on_final_failure() -> None:
         )
     # 1 primary + 1 repair + 1 fallback + 1 fallback_repair = 4 attempts
     assert len(exc_info.value.attempts) == 4
+
+
+def test_groq_client_daily_limit_falls_back_immediately_without_sleeping() -> None:
+    seen_models: list[str] = []
+    clock = FakeClock()
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        body = json.loads(request.content.decode("utf-8"))
+        model = body["model"]
+        seen_models.append(model)
+        if model == "openai/gpt-oss-120b":
+            return httpx.Response(
+                429,
+                headers={"Retry-After": "3600"},
+                text='{"error":{"message":"Rate limit reached on tokens per day (TPD)"}}',
+            )
+        return _chat_ok(json.dumps({"new_facts": [{"key": "topic", "value": "fallback ok"}]}))
+
+    client = GroqClient(
+        api_key="gsk_test_key",
+        primary_model="openai/gpt-oss-120b",
+        fallback_model="openai/gpt-oss-20b",
+        min_interval_seconds=0.0,
+        max_429_retries=3,
+        http_client=httpx.Client(transport=httpx.MockTransport(handler)),
+        sleep_fn=clock.sleep,
+        clock_fn=clock.time,
+        verify_models_on_first_call=False,
+    )
+    result = client.structured_call(
+        messages=[{"role": "user", "content": "test"}],
+        response_model=IntakeExtractionOutput,
+    )
+    assert seen_models == ["openai/gpt-oss-120b", "openai/gpt-oss-20b"]
+    assert clock.sleeps == []
+    assert result.used_fallback is True
+    assert result.model_used == "openai/gpt-oss-20b"
+
+
+def test_groq_client_daily_limit_on_both_models_raises_quota_exhausted() -> None:
+    clock = FakeClock()
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(
+            429,
+            text='{"error":{"message":"Rate limit reached on tokens per day (TPD)"}}',
+        )
+
+    client = GroqClient(
+        api_key="gsk_test_key",
+        primary_model="openai/gpt-oss-120b",
+        fallback_model="openai/gpt-oss-20b",
+        min_interval_seconds=0.0,
+        max_429_retries=3,
+        http_client=httpx.Client(transport=httpx.MockTransport(handler)),
+        sleep_fn=clock.sleep,
+        clock_fn=clock.time,
+        verify_models_on_first_call=False,
+    )
+
+    with pytest.raises(LLMQuotaExhaustedError, match="quota exhausted"):
+        client.structured_call(
+            messages=[{"role": "user", "content": "test"}],
+            response_model=IntakeExtractionOutput,
+        )
+    assert clock.sleeps == []

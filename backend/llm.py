@@ -27,6 +27,10 @@ class LLMCallFailedError(RuntimeError):
         self.attempts = attempts
 
 
+class LLMQuotaExhaustedError(LLMCallFailedError):
+    """Raised when Groq daily/rate quota is exhausted across configured models."""
+
+
 @dataclass
 class LLMCallAttempt:
     """Telemetry record for a single HTTP LLM invocation."""
@@ -220,6 +224,23 @@ class GroqClient:
         self._last_call_at[model] = now
         self._token_window[model].append((now, max(1, total_tokens)))
 
+    def _is_daily_rate_limit(self, resp: httpx.Response) -> bool:
+        body_lower = (resp.text or "").lower()
+        daily_markers = (
+            "tokens per day",
+            "requests per day",
+            "(tpd)",
+            "(rpd)",
+            "daily limit",
+            "per day",
+        )
+        if any(marker in body_lower for marker in daily_markers):
+            return True
+        retry_after = parse_duration_seconds(resp.headers.get("Retry-After"))
+        if retry_after is not None and retry_after > 300.0:
+            return True
+        return False
+
     def _compute_retry_delay(self, resp: Optional[httpx.Response], retry_index: int) -> float:
         if resp is not None:
             retry_after = parse_duration_seconds(resp.headers.get("Retry-After"))
@@ -313,6 +334,15 @@ class GroqClient:
                 error=err_text,
             )
             self._last_call_at[model] = self._clock()
+
+            if resp.status_code == 429 and self._is_daily_rate_limit(resp):
+                logger.warning(
+                    "Groq %s hit daily quota (%s); skipping sleep/retry to allow immediate fallback",
+                    model,
+                    phase,
+                )
+                last_attempt.error = f"Daily quota exhausted: {err_text}"
+                return None, last_attempt
 
             if resp.status_code in (429, 500, 502, 503, 504) and retry_idx < self.max_429_retries:
                 delay = self._compute_retry_delay(resp, retry_idx)
@@ -431,6 +461,15 @@ class GroqClient:
             all_attempts.extend(fallback_attempts)
             if validated is not None:
                 return self._build_result(validated, self.fallback_model, True, all_attempts)
+
+        if any(
+            a.status_code == 429 and a.error and "quota" in a.error.lower()
+            for a in all_attempts
+        ) or all(a.status_code == 429 for a in all_attempts if a.status_code is not None):
+            raise LLMQuotaExhaustedError(
+                f"Groq quota exhausted across models ({self.primary_model}, {self.fallback_model}).",
+                attempts=all_attempts,
+            )
 
         raise LLMCallFailedError(
             f"All Groq models failed after retries and repair attempts ({self.primary_model}, {self.fallback_model}).",

@@ -18,16 +18,19 @@ from backend.db import PostgresStore
 
 RoleName = Literal["requester", "stakeholder", "engineer", "admin"]
 
-DEMO_USERS = [
-    ("user-requester-1", "requester1", "Asha Nair", "requester", "requester123"),
-    ("user-requester-2", "requester2", "Karan Patel", "requester", "requester123"),
-    ("user-stakeholder-1", "stakeholder1", "Meera Iyer (Finance Lead)", "stakeholder", "stakeholder123"),
-    ("user-stakeholder-2", "stakeholder2", "Vikram Rao (Ops Lead)", "stakeholder", "stakeholder123"),
-    ("user-engineer-1", "engineer1", "Dev Sharma (Engineer)", "engineer", "engineer123"),
-    ("user-admin-1", "admin1", "Admin User", "admin", "admin123"),
-]
-
 _bearer_scheme = HTTPBearer(auto_error=False)
+
+
+def get_demo_user_specs() -> list[tuple[str, str, str, RoleName, str]]:
+    """Return seeded demo user definitions with passwords sourced from environment settings."""
+    return [
+        ("user-requester-1", "requester1", "Asha Nair", "requester", settings.demo_requester_password),
+        ("user-requester-2", "requester2", "Karan Patel", "requester", settings.demo_requester_password),
+        ("user-stakeholder-1", "stakeholder1", "Meera Iyer (Finance Lead)", "stakeholder", settings.demo_stakeholder_password),
+        ("user-stakeholder-2", "stakeholder2", "Vikram Rao (Ops Lead)", "stakeholder", settings.demo_stakeholder_password),
+        ("user-engineer-1", "engineer1", "Dev Sharma (Engineer)", "engineer", settings.demo_engineer_password),
+        ("user-admin-1", "admin1", "Admin User", "admin", settings.demo_admin_password),
+    ]
 
 
 class AuthUser(BaseModel):
@@ -134,9 +137,9 @@ def decode_access_token(token: str) -> AuthUser:
 def seed_demo_users(store: PostgresStore) -> list[dict[str, Any]]:
     """Idempotently seed demo users across requester, stakeholder, engineer, and admin roles."""
     seeded: list[dict[str, Any]] = []
-    for uid, username, display_name, role, raw_pw in DEMO_USERS:
+    for uid, username, display_name, role, raw_pw in get_demo_user_specs():
         existing = store.get_user_by_username(username)
-        if existing is not None:
+        if existing is not None and verify_password(raw_pw, existing["password_hash"]) and existing["role"] == role:
             seeded.append(existing)
             continue
         row = store.upsert_user(
