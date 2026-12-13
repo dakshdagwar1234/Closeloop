@@ -1,0 +1,124 @@
+{
+  "seed_cases": [
+    {
+      "id": "eval-holdout-ref-1",
+      "title": "Floating point rounding drift in agent collection totals",
+      "initial_message": "GET /dashboard/collections returns unrounded floating-point totals like 1000.0000000001 in JSON when summing fractional rupee amounts.",
+      "category": "bug",
+      "confidence": 0.91
+    },
+    {
+      "id": "eval-holdout-ref-2",
+      "title": "Automated weekly PDF summary report for regional heads",
+      "initial_message": "Regional heads requested a new scheduled weekly PDF summary export of collections broken down by region.",
+      "category": "feature",
+      "confidence": 0.93
+    }
+  ],
+  "cases": [
+    {
+      "id": "holdout-01",
+      "name": "holdout_bug_chargebacks_inflating_payouts",
+      "expected_category": "bug",
+      "reference_cases": [],
+      "opening_message": "Daily payout totals returned by the collections summary API are overstated whenever a customer payment is later reversed or refunded; the reversed amount stays in total_collected.",
+      "followups": [
+        "This happens on GET /dashboard/collections where reversed status payments are summed together with success payments, contradicting sandbox/docs/dashboard_metrics.md."
+      ]
+    },
+    {
+      "id": "holdout-02",
+      "name": "holdout_bug_midnight_ist_shift",
+      "expected_category": "bug",
+      "reference_cases": [],
+      "opening_message": "Collections completed between 00:00 and 05:29 India time are missing from that business day's summary and show up under the prior calendar date instead.",
+      "followups": [
+        "Yes, GET /dashboard/collections filters paid_at using the UTC date instead of converting to Asia/Kolkata IST first as documented."
+      ]
+    },
+    {
+      "id": "holdout-03",
+      "name": "holdout_feature_supervisor_queue_pause",
+      "expected_category": "feature",
+      "reference_cases": [],
+      "opening_message": "We want to let supervisors pause an active agent's outbound dialing queue from a new admin endpoint.",
+      "followups": [
+        "There is currently no supervisor control or queue-pausing capability in the service at all."
+      ]
+    },
+    {
+      "id": "holdout-04",
+      "name": "holdout_feature_tally_accounting_sync",
+      "expected_category": "feature",
+      "reference_cases": [],
+      "opening_message": "Can the platform automatically sync settled payment records into Tally accounting software via API?",
+      "followups": [
+        "No accounting integration exists today; finance manually re-enters daily totals into Tally."
+      ]
+    },
+    {
+      "id": "holdout-05",
+      "name": "holdout_enhancement_agent_percentage_share",
+      "expected_category": "enhancement",
+      "reference_cases": [],
+      "opening_message": "Could GET /dashboard/collections include each agent's percentage share of the day's total alongside total_collected?",
+      "followups": [
+        "The existing collection totals are right; adding a percentage field to the current response would save managers manual math."
+      ]
+    },
+    {
+      "id": "holdout-06",
+      "name": "holdout_enhancement_call_response_details",
+      "expected_category": "enhancement",
+      "reference_cases": [],
+      "opening_message": "In the existing POST /calls response, please also include the customer's full name and phone number in the confirmation JSON.",
+      "followups": [
+        "POST /calls works fine, agents just want those two extra fields returned on the existing confirmation payload."
+      ]
+    },
+    {
+      "id": "holdout-07",
+      "name": "holdout_config_evening_calling_window",
+      "expected_category": "config_or_operational",
+      "reference_cases": [],
+      "opening_message": "Outreach staff on evening shifts keep receiving HTTP 403 when dialing borrowers at 7:30 PM IST; can we permit calls until 8:30 PM?",
+      "followups": [
+        "Daytime calling works normally; we are asking to change the configured 19:00 IST cutoff in sandbox/config.yaml to 20:30 IST."
+      ]
+    },
+    {
+      "id": "holdout-08",
+      "name": "holdout_config_database_volume_path",
+      "expected_category": "config_or_operational",
+      "reference_cases": [],
+      "opening_message": "Please change the SQLite database file path in sandbox settings from sandbox/data/collections.db to a dedicated mounted volume path.",
+      "followups": [
+        "Nothing is broken in code; ops just needs the database path setting updated for deployment."
+      ]
+    },
+    {
+      "id": "holdout-09",
+      "name": "holdout_duplicate_rounding_drift",
+      "expected_category": "duplicate",
+      "reference_cases": [
+        "eval-holdout-ref-1"
+      ],
+      "opening_message": "The collections endpoint JSON is displaying tiny decimal rounding drift like .0000000001 on agent totals.",
+      "followups": [
+        "Yes, GET /dashboard/collections shows unrounded float artifacts when summing fractional rupee payments."
+      ]
+    },
+    {
+      "id": "holdout-10",
+      "name": "holdout_duplicate_weekly_pdf_digest",
+      "expected_category": "duplicate",
+      "reference_cases": [
+        "eval-holdout-ref-2"
+      ],
+      "opening_message": "Regional heads are asking again for an automated weekly PDF summary export of collections broken down by region.",
+      "followups": [
+        "Yes, they want a scheduled weekly PDF summary report by region, same request raised earlier."
+      ]
+    }
+  ]
+}
