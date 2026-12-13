@@ -1,7 +1,7 @@
 """FastAPI application for the sandbox collections service."""
 
 from contextlib import asynccontextmanager
-from datetime import date, datetime, time, timezone
+from datetime import date, datetime, time, timezone, timedelta
 from typing import Optional
 from zoneinfo import ZoneInfo
 
@@ -83,6 +83,11 @@ def get_dashboard_collections(
     target_date_str = date.isoformat()
 
     with get_connection(cfg.db_path) as conn:
+        # Compute IST business day window in UTC: 18:30 UTC of previous day to 18:30 UTC of the given day
+        start_utc = datetime.combine(date, time(18, 30), tzinfo=timezone.utc) - timedelta(days=1)
+        end_utc = datetime.combine(date, time(18, 30), tzinfo=timezone.utc)
+        start_iso = start_utc.isoformat(timespec='seconds')
+        end_iso = end_utc.isoformat(timespec='seconds')
         rows = conn.execute(
             """
             SELECT
@@ -93,12 +98,13 @@ def get_dashboard_collections(
             FROM agents a
             LEFT JOIN payments p
                 ON p.agent_id = a.id
-                AND DATE(p.paid_at) = ?
-                AND p.status IN ('success', 'reversed')
+                AND p.paid_at >= ?
+                AND p.paid_at < ?
+                AND p.status = 'success'
             GROUP BY a.id, a.name, a.team
             ORDER BY a.id ASC
             """,
-            (target_date_str,),
+            (start_iso, end_iso),
         ).fetchall()
 
     agents = [
