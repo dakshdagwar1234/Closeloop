@@ -1,24 +1,18 @@
-import { FormEvent, useEffect, useState } from "react";
+import { useEffect, useState } from "react";
+import type { FormEvent } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { api, ApiError } from "../api";
 import type { AuthUser, CaseSummary, NotificationRecord } from "../types";
+import {
+  categoryBadgeClass,
+  formatLabel,
+  formatTimestamp,
+  statusBadgeClass,
+} from "../badges";
 
 interface Props {
   user: AuthUser;
   onUnauthorized: () => void;
-}
-
-function statusBadge(status: string) {
-  if (status === "confirmed" || status === "resolved" || status === "approved") {
-    return "badge badge-green";
-  }
-  if (status === "needs_human" || status === "reopened") {
-    return "badge badge-red";
-  }
-  if (status === "needs_info" || status === "prd_draft") {
-    return "badge badge-amber";
-  }
-  return "badge badge-blue";
 }
 
 export function CasesPage({ user, onUnauthorized }: Props) {
@@ -26,20 +20,28 @@ export function CasesPage({ user, onUnauthorized }: Props) {
   const [cases, setCases] = useState<CaseSummary[]>([]);
   const [notifications, setNotifications] = useState<NotificationRecord[]>([]);
   const [loading, setLoading] = useState(true);
-  const [submitting, setSubmitting] = useState(false);
-  const [followupRunning, setFollowupRunning] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [infoMsg, setInfoMsg] = useState<string | null>(null);
 
   const [title, setTitle] = useState("");
   const [message, setMessage] = useState("");
-  const [demoFault, setDemoFault] = useState(false);
+  const [creating, setCreating] = useState(false);
+  const [createError, setCreateError] = useState<string | null>(null);
+
+  const [followupRunning, setFollowupRunning] = useState(false);
+  const [followupMsg, setFollowupMsg] = useState<string | null>(null);
+
+  const isPrivileged =
+    user.role === "engineer" || user.role === "stakeholder" || user.role === "admin";
+  const canRunFollowups = user.role === "engineer" || user.role === "admin";
 
   async function loadAll() {
     setLoading(true);
     setError(null);
     try {
-      const [caseList, notifList] = await Promise.all([api.listCases(), api.listNotifications()]);
+      const [caseList, notifList] = await Promise.all([
+        api.listCases(),
+        api.listNotifications(),
+      ]);
       setCases(caseList);
       setNotifications(notifList);
     } catch (err) {
@@ -47,7 +49,7 @@ export function CasesPage({ user, onUnauthorized }: Props) {
         onUnauthorized();
         return;
       }
-      setError(err instanceof ApiError ? err.message : "Failed to load cases");
+      setError(err instanceof Error ? err.message : "Failed to load cases.");
     } finally {
       setLoading(false);
     }
@@ -55,170 +57,226 @@ export function CasesPage({ user, onUnauthorized }: Props) {
 
   useEffect(() => {
     void loadAll();
-  }, []);
+  }, [user.id]);
 
   async function handleCreateCase(e: FormEvent) {
     e.preventDefault();
     if (!message.trim()) return;
-    setSubmitting(true);
-    setError(null);
-    setInfoMsg(null);
+    setCreating(true);
+    setCreateError(null);
     try {
-      const created = await api.createCase(message.trim(), title.trim(), demoFault);
+      const created = await api.createCase(message.trim(), title.trim() || undefined);
+      setTitle("");
+      setMessage("");
       navigate(`/cases/${created.case_id}`);
     } catch (err) {
       if (err instanceof ApiError && err.status === 401) {
         onUnauthorized();
         return;
       }
-      setError(err instanceof ApiError ? err.message : "Failed to create case");
+      setCreateError(err instanceof Error ? err.message : "Failed to create case.");
     } finally {
-      setSubmitting(false);
+      setCreating(false);
     }
   }
 
   async function handleRunFollowups() {
     setFollowupRunning(true);
+    setFollowupMsg(null);
     setError(null);
-    setInfoMsg(null);
     try {
       const res = await api.runFollowups();
-      setInfoMsg(
-        `Follow-ups ran across ${res.cases_scanned} case(s); created ${res.notifications_created} notification(s).`
+      setFollowupMsg(
+        `Follow-up scan complete: scanned ${res.cases_scanned} case(s), created ${res.notifications_created} notification(s).`
       );
       await loadAll();
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : "Failed to run follow-ups");
+      if (err instanceof ApiError && err.status === 401) {
+        onUnauthorized();
+        return;
+      }
+      setError(err instanceof Error ? err.message : "Failed to run follow-ups.");
     } finally {
       setFollowupRunning(false);
     }
   }
 
   return (
-    <div className="container">
-      {error && <div className="alert-error">{error}</div>}
-      {infoMsg && <div className="alert-info">{infoMsg}</div>}
-
-      <div className="grid-2">
-        <div className="card">
-          <h2>Submit a Complaint or Request</h2>
-          <form onSubmit={handleCreateCase}>
-            <div style={{ marginBottom: "0.7rem" }}>
-              <label htmlFor="case-title">Title (optional)</label>
-              <input
-                id="case-title"
-                type="text"
-                value={title}
-                onChange={(e) => setTitle(e.target.value)}
-                placeholder="Short summary"
-              />
-            </div>
-            <div style={{ marginBottom: "0.7rem" }}>
-              <label htmlFor="case-msg">Complaint / Request</label>
-              <textarea
-                id="case-msg"
-                value={message}
-                onChange={(e) => setMessage(e.target.value)}
-                required
-                placeholder="Describe what happened or what you need..."
-              />
-            </div>
-            {(user.role === "engineer" || user.role === "admin") && (
-              <div className="row" style={{ marginBottom: "0.75rem" }}>
-                <input
-                  id="demo-fault"
-                  type="checkbox"
-                  checked={demoFault}
-                  onChange={(e) => setDemoFault(e.target.checked)}
-                />
-                <label htmlFor="demo-fault" style={{ marginBottom: 0 }}>
-                  Demo flawed first patch (failure &amp; recovery)
-                </label>
-              </div>
-            )}
-            <button type="submit" disabled={submitting}>
-              {submitting ? "Running intake..." : "Submit Case"}
-            </button>
-          </form>
+    <div>
+      <div className="page-header">
+        <div>
+          <h1 style={{ fontSize: "1.4rem" }}>
+            {isPrivileged ? "All Cases" : "My Cases"}
+          </h1>
+          <p className="muted small" style={{ marginTop: "4px", marginBottom: 0 }}>
+            Signed in as <strong>{user.display_name}</strong> ({formatLabel(user.role)})
+          </p>
         </div>
-
-        <div className="card">
-          <div className="space-between" style={{ marginBottom: "0.6rem" }}>
-            <h2 style={{ marginBottom: 0 }}>Notifications ({notifications.length})</h2>
-            {(user.role === "engineer" || user.role === "admin") && (
-              <button
-                type="button"
-                className="secondary"
-                disabled={followupRunning}
-                onClick={handleRunFollowups}
-              >
-                {followupRunning ? "Running..." : "Run Follow-Ups"}
-              </button>
-            )}
-          </div>
-          {loading ? (
-            <p className="muted">Loading notifications...</p>
-          ) : notifications.length === 0 ? (
-            <p className="muted">No notifications yet.</p>
-          ) : (
-            <div style={{ maxHeight: 230, overflowY: "auto" }}>
-              {notifications.slice(0, 12).map((n) => (
-                <div key={n.id} style={{ padding: "0.45rem 0", borderBottom: "1px solid #e2e8f0" }}>
-                  <div className="row">
-                    <span className="badge badge-blue">{n.notification_type}</span>
-                    <Link to={`/cases/${n.case_id}`} className="muted">
-                      Case {n.case_id.slice(0, 8)}
-                    </Link>
-                  </div>
-                  <div style={{ fontSize: "0.88rem", marginTop: "0.2rem" }}>{n.message}</div>
-                </div>
-              ))}
-            </div>
+        <div className="flex-row">
+          {canRunFollowups && (
+            <button
+              type="button"
+              className="secondary"
+              disabled={followupRunning || loading}
+              onClick={handleRunFollowups}
+            >
+              {followupRunning ? "Running follow-ups..." : "Run Follow-Ups"}
+            </button>
           )}
+          <button
+            type="button"
+            className="secondary"
+            disabled={loading}
+            onClick={() => void loadAll()}
+          >
+            Refresh
+          </button>
         </div>
       </div>
 
-      <div className="card">
-        <div className="space-between" style={{ marginBottom: "0.6rem" }}>
-          <h2 style={{ marginBottom: 0 }}>
-            {user.role === "requester" ? "My Cases" : "All Cases"} ({cases.length})
-          </h2>
-          <button type="button" className="secondary" onClick={() => void loadAll()} disabled={loading}>
-            {loading ? "Refreshing..." : "Refresh"}
-          </button>
-        </div>
+      <div className="alert alert-wake">
+        Note: The server may take up to a minute to wake up on the first request if idle.
+      </div>
 
+      {followupMsg && <div className="alert alert-success">{followupMsg}</div>}
+      {error && <div className="alert alert-error">{error}</div>}
+
+      <div className="card">
+        <h3>Submit a New Complaint or Request</h3>
+        {createError && <div className="alert alert-error">{createError}</div>}
+        <form onSubmit={handleCreateCase}>
+          <div className="form-group">
+            <label htmlFor="case-title">Title (optional)</label>
+            <input
+              id="case-title"
+              type="text"
+              value={title}
+              onChange={(e) => setTitle(e.target.value)}
+              placeholder="Short summary of the problem or request"
+              disabled={creating}
+            />
+          </div>
+          <div className="form-group">
+            <label htmlFor="case-message">Describe the issue or business request</label>
+            <textarea
+              id="case-message"
+              rows={3}
+              value={message}
+              onChange={(e) => setMessage(e.target.value)}
+              placeholder="e.g. Yesterday's collections total looks wrong for agents, or we need a faster way for agents to follow up..."
+              disabled={creating}
+              required
+            />
+          </div>
+          <button type="submit" disabled={creating || !message.trim()}>
+            {creating ? "Analyzing..." : "Submit Case"}
+          </button>
+        </form>
+        {creating && (
+          <div className="loading-box" style={{ marginTop: "12px" }}>
+            <span className="spinner" aria-hidden="true" />
+            <span>Running intake and classification...</span>
+          </div>
+        )}
+      </div>
+
+      <div className="card">
+        <div className="section-header">
+          <h3 style={{ margin: 0 }}>
+            Cases {!loading && cases.length > 0 ? `(${cases.length})` : ""}
+          </h3>
+        </div>
         {loading ? (
-          <p className="muted">Loading cases...</p>
+          <div className="loading-box">
+            <span className="spinner" aria-hidden="true" />
+            <span>Loading cases (first wake-up may take up to 60 seconds)...</span>
+          </div>
         ) : cases.length === 0 ? (
-          <p className="muted">No cases found.</p>
+          <div className="empty-state">
+            No cases found yet. Submit a new complaint or request above to get started.
+          </div>
         ) : (
-          <table>
-            <thead>
-              <tr>
-                <th>Title</th>
-                <th>Status</th>
-                <th>Category</th>
-                <th>Turns</th>
-                <th>Updated</th>
-              </tr>
-            </thead>
-            <tbody>
-              {cases.map((c) => (
-                <tr key={c.id}>
-                  <td>
-                    <Link to={`/cases/${c.id}`}>{c.title}</Link>
-                  </td>
-                  <td>
-                    <span className={statusBadge(c.status)}>{c.status}</span>
-                  </td>
-                  <td>{c.current_category || "—"}</td>
-                  <td>{c.turn_count} / 5</td>
-                  <td className="muted">{new Date(c.updated_at).toLocaleString()}</td>
+          <div className="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>Case</th>
+                  <th>Category</th>
+                  <th>Status</th>
+                  <th>Confidence</th>
+                  <th>Turns</th>
+                  <th>Updated</th>
                 </tr>
-              ))}
-            </tbody>
-          </table>
+              </thead>
+              <tbody>
+                {cases.map((c) => (
+                  <tr key={c.id}>
+                    <td>
+                      <Link to={`/cases/${c.id}`} style={{ fontWeight: 600 }}>
+                        {c.title || c.id}
+                      </Link>
+                      <div className="small muted">{c.id}</div>
+                    </td>
+                    <td>
+                      <span className={categoryBadgeClass(c.current_category)}>
+                        {formatLabel(c.current_category || "pending")}
+                      </span>
+                    </td>
+                    <td>
+                      <span className={statusBadgeClass(c.status)}>
+                        {formatLabel(c.status)}
+                      </span>
+                    </td>
+                    <td className="small">
+                      {c.current_confidence !== null && c.current_confidence !== undefined
+                        ? `${Math.round(c.current_confidence * 100)}%`
+                        : "—"}
+                    </td>
+                    <td className="small">{c.turn_count}</td>
+                    <td className="small muted">{formatTimestamp(c.updated_at)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </div>
+
+      <div className="card">
+        <div className="section-header">
+          <h3 style={{ margin: 0 }}>
+            Notifications{" "}
+            {!loading && notifications.length > 0 ? `(${notifications.length})` : ""}
+          </h3>
+        </div>
+        {loading ? (
+          <div className="loading-box">
+            <span className="spinner" aria-hidden="true" />
+            <span>Loading notifications...</span>
+          </div>
+        ) : notifications.length === 0 ? (
+          <div className="empty-state">
+            No notifications yet. Progress updates and approval reminders appear here.
+          </div>
+        ) : (
+          <div className="evidence-list">
+            {notifications.map((n) => (
+              <div key={n.id} className="evidence-item">
+                <div className="section-header" style={{ marginBottom: "6px" }}>
+                  <div className="flex-row">
+                    <span className={statusBadgeClass(n.notification_type)}>
+                      {formatLabel(n.notification_type)}
+                    </span>
+                    <Link to={`/cases/${n.case_id}`} className="small" style={{ fontWeight: 600 }}>
+                      {n.case_id}
+                    </Link>
+                  </div>
+                  <span className="small muted">{formatTimestamp(n.created_at)}</span>
+                </div>
+                <div style={{ fontSize: "0.9rem" }}>{n.message}</div>
+              </div>
+            ))}
+          </div>
         )}
       </div>
     </div>

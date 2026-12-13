@@ -1,5 +1,5 @@
-import { FormEvent, useState } from "react";
-import { useNavigate } from "react-router-dom";
+import { useState } from "react";
+import type { FormEvent } from "react";
 import { api, ApiError, saveAuth } from "../api";
 import type { AuthUser } from "../types";
 
@@ -7,8 +7,15 @@ interface Props {
   onLogin: (user: AuthUser) => void;
 }
 
+const DEMO_USERS = [
+  { username: "requester1", role: "Requester" },
+  { username: "requester2", role: "Requester" },
+  { username: "stakeholder1", role: "Stakeholder" },
+  { username: "engineer1", role: "Engineer" },
+  { username: "admin1", role: "Admin" },
+];
+
 export function LoginPage({ onLogin }: Props) {
-  const navigate = useNavigate();
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
   const [loading, setLoading] = useState(false);
@@ -22,61 +29,89 @@ export function LoginPage({ onLogin }: Props) {
       const resp = await api.login(username.trim(), password);
       saveAuth(resp);
       onLogin(resp.user);
-      navigate("/");
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : "Login failed");
+      if (err instanceof ApiError) {
+        setError(err.message);
+      } else {
+        setError("Failed to sign in. Please try again.");
+      }
     } finally {
       setLoading(false);
     }
   }
 
   return (
-    <div className="container" style={{ maxWidth: 440 }}>
+    <div style={{ maxWidth: "460px", margin: "40px auto" }}>
       <div className="card">
-        <h2>Sign in to CloseLoop</h2>
-        <p className="muted">Enter your assigned username and password.</p>
-        {error && <div className="alert-error">{error}</div>}
+        <h2 style={{ marginBottom: "6px" }}>Sign in to CloseLoop</h2>
+        <p className="muted small" style={{ marginTop: 0, marginBottom: "16px" }}>
+          Turn business complaints into verified resolutions, PRDs, and engineering tickets.
+        </p>
+
+        <div className="alert alert-wake">
+          The backend server may take up to a minute to wake up on the first request.
+        </div>
+
+        {error && <div className="alert alert-error">{error}</div>}
+
         <form onSubmit={handleSubmit}>
-          <div style={{ marginBottom: "0.8rem" }}>
+          <div className="form-group">
             <label htmlFor="username">Username</label>
             <input
               id="username"
               type="text"
               value={username}
               onChange={(e) => setUsername(e.target.value)}
-              required
-              autoComplete="username"
               placeholder="e.g. requester1"
+              autoComplete="username"
+              disabled={loading}
+              required
             />
           </div>
-          <div style={{ marginBottom: "1rem" }}>
+          <div className="form-group">
             <label htmlFor="password">Password</label>
             <input
               id="password"
               type="password"
               value={password}
               onChange={(e) => setPassword(e.target.value)}
-              required
+              placeholder="Enter password"
               autoComplete="current-password"
+              disabled={loading}
+              required
             />
           </div>
-          <button type="submit" disabled={loading}>
-            {loading ? "Signing in..." : "Sign In"}
+          <button type="submit" disabled={loading} style={{ width: "100%" }}>
+            {loading ? "Signing in..." : "Sign in"}
           </button>
         </form>
-      </div>
 
-      <div className="card">
-        <h3>Demo Accounts</h3>
-        <p className="muted" style={{ marginBottom: "0.4rem" }}>
-          Roles are enforced server-side (no open signup):
-        </p>
-        <ul className="muted" style={{ margin: 0, paddingLeft: "1.1rem" }}>
-          <li><code>requester1</code>, <code>requester2</code> (requester)</li>
-          <li><code>stakeholder1</code>, <code>stakeholder2</code> (stakeholder)</li>
-          <li><code>engineer1</code> (engineer)</li>
-          <li><code>admin1</code> (admin)</li>
-        </ul>
+        {loading && (
+          <div className="loading-box" style={{ marginTop: "12px" }}>
+            <span className="spinner" aria-hidden="true" />
+            <span>Connecting to backend (cold starts can take ~45s)...</span>
+          </div>
+        )}
+
+        <div className="divider" />
+
+        <div className="small muted">
+          <strong style={{ color: "var(--text)" }}>Demo accounts:</strong>
+          <div className="kv-chips" style={{ marginTop: "8px" }}>
+            {DEMO_USERS.map((u) => (
+              <button
+                key={u.username}
+                type="button"
+                className="secondary small"
+                disabled={loading}
+                onClick={() => setUsername(u.username)}
+                title={`Fill username ${u.username}`}
+              >
+                {u.username} ({u.role})
+              </button>
+            ))}
+          </div>
+        </div>
       </div>
     </div>
   );

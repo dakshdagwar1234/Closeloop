@@ -1,807 +1,1517 @@
-import { FormEvent, useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
+import type { FormEvent } from "react";
 import { Link, useParams } from "react-router-dom";
 import { api, ApiError } from "../api";
-import type { AuthUser, CaseDetail } from "../types";
+import type {
+  AuthUser,
+  CaseDetail,
+  PRDConflictRecord,
+  PRDVersionRecord,
+  TicketRecord,
+} from "../types";
+import {
+  categoryBadgeClass,
+  formatLabel,
+  formatTimestamp,
+  statusBadgeClass,
+} from "../badges";
 
 interface Props {
   user: AuthUser;
   onUnauthorized: () => void;
 }
 
+function renderReadableValue(val: unknown): string {
+  if (val === null || val === undefined) return "—";
+  if (typeof val === "string") return val;
+  if (typeof val === "number" || typeof val === "boolean") return String(val);
+  if (Array.isArray(val)) {
+    return val.map((item) => renderReadableValue(item)).join(", ");
+  }
+  if (typeof val === "object") {
+    return Object.entries(val as Record<string, unknown>)
+      .map(([k, v]) => `${formatLabel(k)}: ${renderReadableValue(v)}`)
+      .join(" · ");
+  }
+  return String(val);
+}
+
+function formatDetailEntries(
+  details: Record<string, unknown> | null | undefined
+): Array<{ label: string; value: string }> {
+  if (!details) return [];
+  return Object.entries(details)
+    .filter(([, v]) => v !== null && v !== undefined && v !== "")
+    .map(([k, v]) => ({
+      label: formatLabel(k),
+      value: renderReadableValue(v),
+    }));
+}
+
+function PrdDiffPanel({ diff }: { diff: PRDVersionRecord["diff_from_previous"] }) {
+  if (!diff || typeof diff !== "object") return null;
+  if (diff.is_initial) {
+    return (
+      <div className="diff-box">
+        <strong>Initial PRD Version</strong>
+        <p className="small muted" style={{ margin: "4px 0 0" }}>
+          First draft created from intake facts and conversation context.
+        </p>
+      </div>
+    );
+  }
+
+  const changedFields = diff.changed_fields ?? [];
+  const addedReqs = diff.added_requirements ?? [];
+  const updatedReqs = diff.updated_requirements ?? [];
+  const preservedIds = diff.preserved_agreed_ids ?? [];
+  const addedQuestions = diff.open_questions_added ?? [];
+  const resolvedQuestions = diff.open_questions_resolved ?? [];
+
+  const hasAny =
+    changedFields.length > 0 ||
+    addedReqs.length > 0 ||
+    updatedReqs.length > 0 ||
+    preservedIds.length > 0 ||
+    addedQuestions.length > 0 ||
+    resolvedQuestions.length > 0;
+
+  if (!hasAny) return null;
+
+  return (
+    <div className="diff-box">
+      <strong style={{ display: "block", marginBottom: "8px" }}>
+        Changes from Previous Version
+      </strong>
+      <div className="kv-chips">
+        {changedFields.map((f) => (
+          <span key={`cf-${f}`} className="kv-chip">
+            <strong>Updated field:</strong> {formatLabel(f)}
+          </span>
+        ))}
+        {addedReqs.map((r) => (
+          <span key={`ar-${r}`} className="kv-chip">
+            <strong>Added req:</strong> {r}
+          </span>
+        ))}
+        {updatedReqs.map((r) => (
+          <span key={`ur-${r}`} className="kv-chip">
+            <strong>Revised req:</strong> {r}
+          </span>
+        ))}
+        {preservedIds.map((r) => (
+          <span key={`pr-${r}`} className="kv-chip">
+            <strong>Preserved agreed:</strong> {r}
+          </span>
+        ))}
+        {resolvedQuestions.map((q, i) => (
+          <span key={`rq-${i}`} className="kv-chip">
+            <strong>Resolved Q:</strong> {q}
+          </span>
+        ))}
+        {addedQuestions.map((q, i) => (
+          <span key={`aq-${i}`} className="kv-chip">
+            <strong>New Q:</strong> {q}
+          </span>
+        ))}
+      </div>
+    </div>
+  );
+}
+
 export function CaseDetailPage({ user, onUnauthorized }: Props) {
   const { id } = useParams<{ id: string }>();
-  const [data, setData] = useState<CaseDetail | null>(null);
+  const [detail, setDetail] = useState<CaseDetail | null>(null);
   const [loading, setLoading] = useState(true);
-  const [busyAction, setBusyAction] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [infoMsg, setInfoMsg] = useState<string | null>(null);
+  const [actionNotice, setActionNotice] = useState<string | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
 
-  const [reply, setReply] = useState("");
-  const [prdContext, setPrdContext] = useState("");
+  const [followUpMsg, setFollowUpMsg] = useState("");
+  const [sendingMsg, setSendingMsg] = useState(false);
+
   const [selectedPrdVersion, setSelectedPrdVersion] = useState<number | null>(null);
-  const [fbTopic, setFbTopic] = useState("");
-  const [fbStatement, setFbStatement] = useState("");
-  const [approveNotes, setApproveNotes] = useState("");
-  const [reopenReason, setReopenReason] = useState("");
-  const [confirmNotes, setConfirmNotes] = useState("");
+  const [prdContext, setPrdContext] = useState("");
+  const [generatingPrd, setGeneratingPrd] = useState(false);
 
-  // Per-conflict resolution inputs
+  const [stakeholderStatement, setStakeholderStatement] = useState("");
+  const [stakeholderTopic, setStakeholderTopic] = useState("");
+  const [submittingFeedback, setSubmittingFeedback] = useState(false);
+
   const [conflictOption, setConflictOption] = useState<Record<number, string>>({});
   const [conflictDecision, setConflictDecision] = useState<Record<number, string>>({});
   const [conflictReason, setConflictReason] = useState<Record<number, string>>({});
+  const [resolvingConflictId, setResolvingConflictId] = useState<number | null>(null);
 
-  // Per-ticket update inputs
-  const [ticketStatus, setTicketStatus] = useState<Record<string, string>>({});
-  const [ticketBlocker, setTicketBlocker] = useState<Record<string, string>>({});
+  const [approvalNotes, setApprovalNotes] = useState("");
+  const [approvingPrd, setApprovingPrd] = useState(false);
 
-  async function loadCase() {
+  const [ticketDrafts, setTicketDrafts] = useState<
+    Record<string, { status: string; blockerReason: string }>
+  >({});
+  const [updatingTicketId, setUpdatingTicketId] = useState<string | null>(null);
+
+  const [confirmNotes, setConfirmNotes] = useState("");
+  const [reopenReason, setReopenReason] = useState("");
+  const [confirming, setConfirming] = useState(false);
+
+  async function loadCase(preserveSelectedVersion = false) {
     if (!id) return;
     setLoading(true);
     setError(null);
     try {
-      const detail = await api.getCase(id);
-      setData(detail);
-      if (detail.prd_versions.length > 0) {
-        const latest = detail.prd_versions[detail.prd_versions.length - 1].version_number;
-        setSelectedPrdVersion((prev) => prev ?? latest);
+      const data = await api.getCase(id);
+      setDetail(data);
+      if (data.prd_versions.length > 0) {
+        const latest = data.prd_versions[data.prd_versions.length - 1].version_number;
+        setSelectedPrdVersion((prev) =>
+          preserveSelectedVersion &&
+          prev !== null &&
+          data.prd_versions.some((v) => v.version_number === prev)
+            ? prev
+            : latest
+        );
+      } else {
+        setSelectedPrdVersion(null);
       }
-      const nextStatus: Record<string, string> = {};
-      const nextBlocker: Record<string, string> = {};
-      for (const t of detail.tickets) {
-        nextStatus[t.id] = t.status;
-        nextBlocker[t.id] = t.blocker_reason || "";
+      const drafts: Record<string, { status: string; blockerReason: string }> = {};
+      for (const t of data.tickets) {
+        drafts[t.id] = {
+          status: t.status,
+          blockerReason: t.blocker_reason || "",
+        };
       }
-      setTicketStatus(nextStatus);
-      setTicketBlocker(nextBlocker);
+      setTicketDrafts(drafts);
     } catch (err) {
       if (err instanceof ApiError && err.status === 401) {
         onUnauthorized();
         return;
       }
-      setError(err instanceof ApiError ? err.message : "Failed to load case");
+      setError(err instanceof Error ? err.message : "Failed to load case.");
     } finally {
       setLoading(false);
     }
   }
 
   useEffect(() => {
-    void loadCase();
+    setSelectedPrdVersion(null);
+    setActionNotice(null);
+    setActionError(null);
+    setFollowUpMsg("");
+    setPrdContext("");
+    setStakeholderStatement("");
+    setStakeholderTopic("");
+    setApprovalNotes("");
+    setConfirmNotes("");
+    setReopenReason("");
+    setConflictOption({});
+    setConflictDecision({});
+    setConflictReason({});
+    void loadCase(false);
   }, [id]);
 
-  async function runAction(label: string, fn: () => Promise<void>) {
-    setBusyAction(label);
-    setError(null);
-    setInfoMsg(null);
+  const activePrd: PRDVersionRecord | null = useMemo(() => {
+    if (!detail || detail.prd_versions.length === 0) return null;
+    return (
+      detail.prd_versions.find((p) => p.version_number === selectedPrdVersion) ||
+      detail.prd_versions[detail.prd_versions.length - 1]
+    );
+  }, [detail, selectedPrdVersion]);
+
+  const latestPrd: PRDVersionRecord | null = useMemo(() => {
+    if (!detail || detail.prd_versions.length === 0) return null;
+    return detail.prd_versions[detail.prd_versions.length - 1];
+  }, [detail]);
+
+  if (loading && !detail) {
+    return (
+      <div>
+        <div style={{ marginBottom: "14px" }}>
+          <Link to="/" className="small">
+            &larr; Back to cases
+          </Link>
+        </div>
+        <div className="alert alert-wake">
+          Note: The server may take up to a minute to wake up on the first request.
+        </div>
+        <div className="card">
+          <div className="loading-box">
+            <span className="spinner" aria-hidden="true" />
+            <span>Loading case details...</span>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  if (error || !detail) {
+    return (
+      <div>
+        <div style={{ marginBottom: "14px" }}>
+          <Link to="/" className="small">
+            &larr; Back to cases
+          </Link>
+        </div>
+        <div className="alert alert-error">{error || "Case not found."}</div>
+        <div className="alert alert-wake">
+          Note: The backend server may take up to a minute to wake up on the first request.
+        </div>
+      </div>
+    );
+  }
+
+  const isOwner = detail.owner_id === user.id;
+  const isAdmin = user.role === "admin";
+  const isStakeholder = user.role === "stakeholder" || isAdmin;
+  const isEngineer = user.role === "engineer" || isAdmin;
+  const canConfirmOrReopen = user.role === "requester" && isOwner;
+  const category = detail.current_classification?.category || "";
+  const isFeatureLike = category === "feature" || category === "enhancement";
+  const openConflicts = detail.conflicts.filter((c) => c.status === "open");
+
+  const hasClassificationSection = Boolean(
+    detail.current_classification ||
+      detail.duplicate_check?.is_duplicate ||
+      detail.classification_history.length > 0
+  );
+
+  const hasEvidenceSection = Boolean(
+    detail.resolution ||
+      (detail.current_classification?.evidence &&
+        detail.current_classification.evidence.length > 0) ||
+      detail.duplicate_check?.is_duplicate
+  );
+
+  const hasPrdSection = Boolean(
+    isFeatureLike ||
+      detail.prd_versions.length > 0 ||
+      detail.conflicts.length > 0 ||
+      detail.approvals.length > 0
+  );
+
+  async function handleSendMessage(e: FormEvent) {
+    e.preventDefault();
+    if (!followUpMsg.trim() || !id) return;
+    setSendingMsg(true);
+    setActionError(null);
+    setActionNotice(null);
     try {
-      await fn();
+      const updated = await api.addMessage(id, followUpMsg.trim());
+      setDetail(updated);
+      setFollowUpMsg("");
+      setActionNotice("Message processed and case updated.");
     } catch (err) {
       if (err instanceof ApiError && err.status === 401) {
         onUnauthorized();
         return;
       }
-      setError(err instanceof ApiError ? err.message : `${label} failed`);
+      setActionError(err instanceof Error ? err.message : "Failed to send message.");
     } finally {
-      setBusyAction(null);
+      setSendingMsg(false);
     }
-  }
-
-  async function handleSendMessage(e: FormEvent) {
-    e.preventDefault();
-    if (!id || !reply.trim()) return;
-    await runAction("Sending message", async () => {
-      const updated = await api.addMessage(id, reply.trim());
-      setData(updated);
-      setReply("");
-    });
   }
 
   async function handleGeneratePrd(e: FormEvent) {
     e.preventDefault();
     if (!id) return;
-    await runAction("Generating PRD", async () => {
-      const created = await api.generatePrd(id, prdContext);
+    setGeneratingPrd(true);
+    setActionError(null);
+    setActionNotice(null);
+    try {
+      const prd = await api.generatePrd(id, prdContext.trim() || undefined);
       setPrdContext("");
-      setSelectedPrdVersion(created.version_number);
-      setInfoMsg(`Created PRD v${created.version_number}`);
-      await loadCase();
-    });
+      setSelectedPrdVersion(prd.version_number);
+      await loadCase(true);
+      setActionNotice(`Generated PRD v${prd.version_number}.`);
+    } catch (err) {
+      if (err instanceof ApiError && err.status === 401) {
+        onUnauthorized();
+        return;
+      }
+      setActionError(err instanceof Error ? err.message : "Failed to generate PRD.");
+    } finally {
+      setGeneratingPrd(false);
+    }
   }
 
   async function handleStakeholderFeedback(e: FormEvent) {
     e.preventDefault();
-    if (!id || !fbStatement.trim()) return;
-    await runAction("Submitting feedback", async () => {
-      const res = await api.submitStakeholderFeedback(id, fbStatement.trim(), fbTopic);
-      setFbStatement("");
-      setFbTopic("");
-      setInfoMsg(
-        res.conflict_detected
-          ? "Stakeholder contradiction recorded — approval is blocked until resolved."
-          : `Stakeholder feedback incorporated into PRD v${res.prd_version.version_number}.`
+    if (!id || !stakeholderStatement.trim()) return;
+    setSubmittingFeedback(true);
+    setActionError(null);
+    setActionNotice(null);
+    try {
+      await api.submitStakeholderFeedback(
+        id,
+        stakeholderStatement.trim(),
+        stakeholderTopic.trim() || undefined
       );
-      setSelectedPrdVersion(res.prd_version.version_number);
-      await loadCase();
-    });
-  }
-
-  async function handleResolveConflict(conflictId: number) {
-    if (!id) return;
-    const opt = conflictOption[conflictId] || "";
-    const dec = conflictDecision[conflictId] || "";
-    const rsn = conflictReason[conflictId] || "";
-    await runAction("Resolving conflict", async () => {
-      const res = await api.resolveConflict(id, conflictId, opt, dec, rsn);
-      setSelectedPrdVersion(res.prd_version.version_number);
-      setInfoMsg(`Conflict #${conflictId} resolved; PRD v${res.prd_version.version_number} drafted.`);
-      await loadCase();
-    });
-  }
-
-  async function handleApprovePrd(versionNumber: number) {
-    if (!id) return;
-    await runAction("Approving PRD", async () => {
-      const res = await api.approvePrd(id, versionNumber, approveNotes);
-      setApproveNotes("");
-      setInfoMsg(
-        res.idempotent_replay
-          ? `PRD v${versionNumber} was already approved (${res.tickets.length} existing ticket(s)).`
-          : `Approved PRD v${versionNumber}; created ${res.tickets.length} requirement-linked ticket(s).`
+      setStakeholderStatement("");
+      setStakeholderTopic("");
+      await loadCase(false);
+      setActionNotice("Stakeholder feedback recorded.");
+    } catch (err) {
+      if (err instanceof ApiError && err.status === 401) {
+        onUnauthorized();
+        return;
+      }
+      setActionError(
+        err instanceof Error ? err.message : "Failed to submit stakeholder feedback."
       );
-      await loadCase();
-    });
+    } finally {
+      setSubmittingFeedback(false);
+    }
   }
 
-  async function handleUpdateTicket(ticketId: string) {
-    await runAction(`Updating ${ticketId}`, async () => {
+  async function handleResolveConflict(conflict: PRDConflictRecord) {
+    if (!id) return;
+    const defaultOpt = conflict.proposed_options?.[0]?.option || "";
+    const opt = (conflictOption[conflict.id] ?? defaultOpt).trim();
+    const dec = (conflictDecision[conflict.id] ?? "").trim();
+    const reason = (conflictReason[conflict.id] ?? "").trim();
+    if (!opt || !dec || !reason) {
+      setActionError(
+        "Please select an option, enter a decision summary, and provide a reason."
+      );
+      return;
+    }
+    setResolvingConflictId(conflict.id);
+    setActionError(null);
+    setActionNotice(null);
+    try {
+      await api.resolveConflict(id, conflict.id, opt, dec, reason);
+      await loadCase(false);
+      setActionNotice(`Conflict #${conflict.id} resolved.`);
+    } catch (err) {
+      if (err instanceof ApiError && err.status === 401) {
+        onUnauthorized();
+        return;
+      }
+      setActionError(err instanceof Error ? err.message : "Failed to resolve conflict.");
+    } finally {
+      setResolvingConflictId(null);
+    }
+  }
+
+  async function handleApprovePrd() {
+    if (!id || !latestPrd) return;
+    setApprovingPrd(true);
+    setActionError(null);
+    setActionNotice(null);
+    try {
+      await api.approvePrd(id, latestPrd.version_number, approvalNotes.trim() || undefined);
+      setApprovalNotes("");
+      await loadCase(true);
+      setActionNotice(
+        `PRD v${latestPrd.version_number} approved and engineering tickets created.`
+      );
+    } catch (err) {
+      if (err instanceof ApiError && err.status === 401) {
+        onUnauthorized();
+        return;
+      }
+      setActionError(err instanceof Error ? err.message : "Failed to approve PRD.");
+    } finally {
+      setApprovingPrd(false);
+    }
+  }
+
+  async function handleUpdateTicket(ticket: TicketRecord) {
+    const draft = ticketDrafts[ticket.id];
+    if (!draft) return;
+    setUpdatingTicketId(ticket.id);
+    setActionError(null);
+    setActionNotice(null);
+    try {
       await api.updateTicket(
-        ticketId,
-        ticketStatus[ticketId] || "in_progress",
-        ticketBlocker[ticketId]
+        ticket.id,
+        draft.status,
+        draft.blockerReason.trim() || undefined
       );
-      setInfoMsg(`Updated ticket ${ticketId}`);
-      await loadCase();
-    });
+      await loadCase(true);
+      setActionNotice(`Ticket ${ticket.id} updated to "${formatLabel(draft.status)}".`);
+    } catch (err) {
+      if (err instanceof ApiError && err.status === 401) {
+        onUnauthorized();
+        return;
+      }
+      setActionError(err instanceof Error ? err.message : "Failed to update ticket.");
+    } finally {
+      setUpdatingTicketId(null);
+    }
   }
 
   async function handleConfirm() {
     if (!id) return;
-    await runAction("Confirming resolution", async () => {
-      const updated = await api.confirmCase(id, confirmNotes);
-      setData(updated);
+    setConfirming(true);
+    setActionError(null);
+    setActionNotice(null);
+    try {
+      const updated = await api.confirmCase(id, confirmNotes.trim() || undefined);
+      setDetail(updated);
       setConfirmNotes("");
-      setInfoMsg("Case confirmed.");
-    });
+      setActionNotice("Resolution confirmed.");
+    } catch (err) {
+      if (err instanceof ApiError && err.status === 401) {
+        onUnauthorized();
+        return;
+      }
+      setActionError(err instanceof Error ? err.message : "Failed to confirm case.");
+    } finally {
+      setConfirming(false);
+    }
   }
 
   async function handleReopen(e: FormEvent) {
     e.preventDefault();
     if (!id || !reopenReason.trim()) return;
-    await runAction("Reopening case", async () => {
+    setConfirming(true);
+    setActionError(null);
+    setActionNotice(null);
+    try {
       const updated = await api.reopenCase(id, reopenReason.trim());
-      setData(updated);
+      setDetail(updated);
       setReopenReason("");
-      setInfoMsg("Case reopened.");
-    });
+      setActionNotice("Case reopened.");
+    } catch (err) {
+      if (err instanceof ApiError && err.status === 401) {
+        onUnauthorized();
+        return;
+      }
+      setActionError(err instanceof Error ? err.message : "Failed to reopen case.");
+    } finally {
+      setConfirming(false);
+    }
   }
-
-  if (loading && !data) {
-    return (
-      <div className="container">
-        <p className="muted">Loading case...</p>
-      </div>
-    );
-  }
-
-  if (!data) {
-    return (
-      <div className="container">
-        {error && <div className="alert-error">{error}</div>}
-        <Link to="/">← Back to cases</Link>
-      </div>
-    );
-  }
-
-  const cls = data.current_classification;
-  const isOwnerRequester = user.role === "requester" && data.owner_id === user.id;
-  const isStakeholder = user.role === "stakeholder";
-  const isStakeholderOrAdmin = user.role === "stakeholder" || user.role === "admin";
-  const isEngineerOrAdmin = user.role === "engineer" || user.role === "admin";
-  const openConflicts = data.conflicts.filter((c) => c.status === "open");
-  const activePrd =
-    data.prd_versions.find((p) => p.version_number === selectedPrdVersion) ||
-    data.prd_versions[data.prd_versions.length - 1] ||
-    null;
-  const isFeatureOrEnhancement =
-    cls?.category === "feature" || cls?.category === "enhancement";
 
   return (
-    <div className="container">
-      <div className="space-between" style={{ marginBottom: "0.75rem" }}>
-        <Link to="/">← Back to cases</Link>
-        <button type="button" className="secondary" onClick={() => void loadCase()} disabled={!!busyAction}>
-          Refresh
+    <div>
+      <div className="section-header" style={{ marginBottom: "14px" }}>
+        <Link to="/" className="small">
+          &larr; Back to cases
+        </Link>
+        <button
+          type="button"
+          className="secondary small"
+          disabled={loading}
+          onClick={() => void loadCase(true)}
+        >
+          {loading ? "Refreshing..." : "Refresh"}
         </button>
       </div>
 
-      {busyAction && <div className="alert-info">{busyAction}...</div>}
-      {error && <div className="alert-error">{error}</div>}
-      {infoMsg && <div className="alert-info">{infoMsg}</div>}
+      {actionNotice && <div className="alert alert-success">{actionNotice}</div>}
+      {actionError && <div className="alert alert-error">{actionError}</div>}
 
-      {/* Summary & Classification */}
-      <div className="card">
-        <div className="space-between">
+      {/* 1. SUMMARY */}
+      <section className="card">
+        <div className="section-header" style={{ marginBottom: "10px" }}>
           <div>
-            <h2 style={{ marginBottom: "0.25rem" }}>{data.title}</h2>
-            <div className="muted">
-              Case ID: <code>{data.case_id}</code> · Turns: {data.turn_count}/5
+            <h1 style={{ fontSize: "1.35rem", margin: 0 }}>{detail.title || detail.case_id}</h1>
+            <div className="small muted" style={{ marginTop: "4px" }}>
+              Case ID: <code>{detail.case_id}</code> · Owner:{" "}
+              <code>{detail.owner_id || "—"}</code> · Updated{" "}
+              {formatTimestamp(detail.updated_at)}
             </div>
           </div>
-          <div className="row">
-            <span className="badge badge-blue">{data.status}</span>
-            {cls && (
-              <span className="badge badge-amber">
-                {cls.category} ({Math.round(cls.confidence * 100)}%)
+          <div className="flex-row">
+            {detail.current_classification?.category && (
+              <span className={categoryBadgeClass(detail.current_classification.category)}>
+                {formatLabel(detail.current_classification.category)}
               </span>
             )}
+            <span className={statusBadgeClass(detail.status)}>
+              {formatLabel(detail.status)}
+            </span>
           </div>
         </div>
 
-        {cls && (
-          <div style={{ marginTop: "0.85rem" }}>
-            <div><strong>Reason:</strong> {cls.reasoning}</div>
-            <div className="muted" style={{ marginTop: "0.25rem" }}>
-              <strong>What would change:</strong> {cls.what_would_change}
+        <div className="kv-chips">
+          <span className="kv-chip">
+            <strong>Turns:</strong> {detail.turn_count}
+          </span>
+          {detail.current_classification && (
+            <span className="kv-chip">
+              <strong>Confidence:</strong>{" "}
+              {Math.round(detail.current_classification.confidence * 100)}%
+            </span>
+          )}
+          <span className="kv-chip">
+            <strong>Created:</strong> {formatTimestamp(detail.created_at)}
+          </span>
+        </div>
+
+        {detail.known_facts.length > 0 && (
+          <div style={{ marginTop: "14px" }}>
+            <strong className="small">Known Facts</strong>
+            <div className="kv-chips" style={{ marginTop: "6px" }}>
+              {detail.known_facts.map((f, idx) => (
+                <span key={idx} className="kv-chip">
+                  <strong>{formatLabel(f.fact_key)}:</strong> {f.fact_value}
+                </span>
+              ))}
             </div>
-            {cls.duplicate_of_case_id && (
-              <div style={{ marginTop: "0.25rem" }}>
-                <strong>Duplicate of:</strong>{" "}
-                <Link to={`/cases/${cls.duplicate_of_case_id}`}>{cls.duplicate_of_case_id}</Link>
+          </div>
+        )}
+
+        {detail.unknown_items.length > 0 && (
+          <div style={{ marginTop: "12px" }}>
+            <strong className="small">User Marked Unknown</strong>
+            <div className="kv-chips" style={{ marginTop: "6px" }}>
+              {detail.unknown_items.map((u, idx) => (
+                <span key={idx} className="kv-chip">
+                  {formatLabel(u.fact_key)}
+                </span>
+              ))}
+            </div>
+          </div>
+        )}
+
+        {canConfirmOrReopen && (
+          <>
+            <div className="divider" />
+            <div className="grid-2">
+              <div>
+                <strong className="small" style={{ display: "block", marginBottom: "6px" }}>
+                  Confirm Resolution
+                </strong>
+                <div className="flex-row">
+                  <input
+                    type="text"
+                    placeholder="Confirmation notes (optional)"
+                    value={confirmNotes}
+                    onChange={(e) => setConfirmNotes(e.target.value)}
+                    disabled={confirming}
+                    style={{ flex: 1 }}
+                  />
+                  <button
+                    type="button"
+                    className="success"
+                    disabled={confirming || detail.status === "confirmed"}
+                    onClick={handleConfirm}
+                  >
+                    {detail.status === "confirmed" ? "Confirmed" : "Confirm"}
+                  </button>
+                </div>
+              </div>
+              <form onSubmit={handleReopen}>
+                <strong className="small" style={{ display: "block", marginBottom: "6px" }}>
+                  Reopen Case
+                </strong>
+                <div className="flex-row">
+                  <input
+                    type="text"
+                    placeholder="Reason for reopening (required)"
+                    value={reopenReason}
+                    onChange={(e) => setReopenReason(e.target.value)}
+                    disabled={confirming}
+                    style={{ flex: 1 }}
+                  />
+                  <button
+                    type="submit"
+                    className="danger"
+                    disabled={confirming || !reopenReason.trim()}
+                  >
+                    Reopen
+                  </button>
+                </div>
+              </form>
+            </div>
+          </>
+        )}
+      </section>
+
+      {/* 2. CLASSIFICATION + REASON */}
+      {hasClassificationSection && (
+        <section className="card">
+          <h3>Classification &amp; Reasoning</h3>
+
+          {detail.current_classification && (
+            <div className="evidence-item" style={{ marginBottom: "12px" }}>
+              <div className="section-header" style={{ marginBottom: "8px" }}>
+                <div className="flex-row">
+                  <span
+                    className={categoryBadgeClass(detail.current_classification.category)}
+                  >
+                    {formatLabel(detail.current_classification.category)}
+                  </span>
+                  <span className="small muted">
+                    Confidence:{" "}
+                    <strong>
+                      {Math.round(detail.current_classification.confidence * 100)}%
+                    </strong>
+                  </span>
+                </div>
+                {detail.current_classification.created_at && (
+                  <span className="small muted">
+                    {formatTimestamp(detail.current_classification.created_at)}
+                  </span>
+                )}
+              </div>
+              <p style={{ margin: "0 0 8px", fontSize: "0.92rem" }}>
+                {detail.current_classification.reasoning}
+              </p>
+              {detail.current_classification.what_would_change && (
+                <div className="small muted">
+                  <strong>What would change this decision:</strong>{" "}
+                  {detail.current_classification.what_would_change}
+                </div>
+              )}
+            </div>
+          )}
+
+          {detail.duplicate_check?.is_duplicate && (
+            <div className="alert alert-info" style={{ marginBottom: "12px" }}>
+              <strong>Duplicate Match:</strong>{" "}
+              {detail.duplicate_check.matched_case_id ? (
+                <Link to={`/cases/${detail.duplicate_check.matched_case_id}`}>
+                  {detail.duplicate_check.matched_case_id}
+                </Link>
+              ) : (
+                "Existing case"
+              )}
+              {detail.duplicate_check.reason && ` — ${detail.duplicate_check.reason}`}
+            </div>
+          )}
+
+          {detail.classification_history.length > 1 && (
+            <details>
+              <summary className="small muted" style={{ cursor: "pointer" }}>
+                Classification history ({detail.classification_history.length} revisions)
+              </summary>
+              <div className="evidence-list" style={{ marginTop: "8px" }}>
+                {detail.classification_history.map((item, idx) => (
+                  <div key={idx} className="evidence-item">
+                    <div className="section-header" style={{ marginBottom: "4px" }}>
+                      <span className={categoryBadgeClass(item.category)}>
+                        {formatLabel(item.category)} ({Math.round(item.confidence * 100)}%)
+                      </span>
+                      <span className="small muted">{formatTimestamp(item.created_at)}</span>
+                    </div>
+                    <div className="small">{item.reasoning}</div>
+                  </div>
+                ))}
+              </div>
+            </details>
+          )}
+        </section>
+      )}
+
+      {/* 3. CHAT */}
+      {(detail.messages.length > 0 || isOwner || isAdmin) && (
+        <section className="card">
+          <h3>Conversation</h3>
+
+          {detail.questions.length > 0 && (
+            <div className="alert alert-info">
+              <strong>Open Questions</strong>
+              <ul className="clean-list" style={{ marginTop: "6px" }}>
+                {detail.questions.map((q, i) => (
+                  <li key={i}>{q}</li>
+                ))}
+              </ul>
+            </div>
+          )}
+
+          {detail.missing_info.length > 0 && (
+            <div className="kv-chips" style={{ marginBottom: "12px" }}>
+              <span className="small muted" style={{ alignSelf: "center" }}>
+                Still needed:
+              </span>
+              {detail.missing_info.map((m, idx) => (
+                <span key={idx} className="badge badge-amber">
+                  {formatLabel(m)}
+                </span>
+              ))}
+            </div>
+          )}
+
+          {detail.messages.length === 0 ? (
+            <div className="empty-state">No messages recorded yet.</div>
+          ) : (
+            <div className="chat-list">
+              {detail.messages.map((m, idx) => (
+                <div
+                  key={m.id || idx}
+                  className={`chat-bubble ${
+                    m.role === "user"
+                      ? "chat-user"
+                      : m.role === "stakeholder"
+                      ? "chat-stakeholder"
+                      : "chat-assistant"
+                  }`}
+                >
+                  <div className="section-header" style={{ marginBottom: "4px" }}>
+                    <strong className="small" style={{ textTransform: "capitalize" }}>
+                      {m.role} · Turn {m.turn_number}
+                    </strong>
+                    <span className="small muted">{formatTimestamp(m.created_at)}</span>
+                  </div>
+                  <div style={{ whiteSpace: "pre-wrap", fontSize: "0.92rem" }}>
+                    {m.content}
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+
+          {(isOwner || isAdmin) && (
+            <form onSubmit={handleSendMessage} style={{ marginTop: "14px" }}>
+              <div className="form-group">
+                <label htmlFor="follow-up-msg">Send a follow-up message</label>
+                <textarea
+                  id="follow-up-msg"
+                  rows={2}
+                  value={followUpMsg}
+                  onChange={(e) => setFollowUpMsg(e.target.value)}
+                  placeholder="Answer open questions or add new details..."
+                  disabled={sendingMsg}
+                />
+              </div>
+              <button type="submit" disabled={sendingMsg || !followUpMsg.trim()}>
+                {sendingMsg ? "Sending..." : "Send Message"}
+              </button>
+              {sendingMsg && (
+                <div className="loading-box" style={{ marginTop: "10px" }}>
+                  <span className="spinner" aria-hidden="true" />
+                  <span>Analyzing your reply...</span>
+                </div>
+              )}
+            </form>
+          )}
+        </section>
+      )}
+
+      {/* 4. EVIDENCE + PR LINK */}
+      {hasEvidenceSection && (
+        <section className="card">
+          <h3>{detail.resolution ? "Evidence & Pull Request" : "Evidence"}</h3>
+
+          {detail.resolution && (
+            <div style={{ marginBottom: "14px" }}>
+              <div className="section-header" style={{ marginBottom: "10px" }}>
+                <div className="flex-row">
+                  <span className={statusBadgeClass(detail.resolution.verdict)}>
+                    {formatLabel(detail.resolution.verdict)}
+                  </span>
+                  <span className="small muted">
+                    Retries: {detail.resolution.retry_count}
+                  </span>
+                </div>
+                {detail.resolution.pr_url && (
+                  <a
+                    href={detail.resolution.pr_url}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="badge badge-blue"
+                    style={{ textDecoration: "none", fontSize: "0.85rem", padding: "5px 12px" }}
+                  >
+                    Open PR {detail.resolution.pr_number ? `#${detail.resolution.pr_number}` : ""}{" "}
+                    &rarr;
+                  </a>
+                )}
+              </div>
+
+              <div className="grid-2" style={{ marginBottom: "10px" }}>
+                <div className="evidence-item">
+                  <div className="evidence-meta">Expected Behaviour</div>
+                  <div className="small">{detail.resolution.expected_behavior || "—"}</div>
+                </div>
+                <div className="evidence-item">
+                  <div className="evidence-meta">Actual Behaviour</div>
+                  <div className="small">{detail.resolution.actual_behavior || "—"}</div>
+                </div>
+              </div>
+
+              <div className="evidence-item" style={{ marginBottom: "10px" }}>
+                <div className="evidence-meta">Root Cause</div>
+                <div style={{ fontSize: "0.92rem" }}>
+                  {detail.resolution.root_cause || "—"}
+                </div>
+              </div>
+
+              {(detail.resolution.pr_branch || detail.resolution.verification_test_output) && (
+                <div className="kv-chips" style={{ marginBottom: "10px" }}>
+                  {detail.resolution.pr_branch && (
+                    <span className="kv-chip">
+                      <strong>Branch:</strong> <code>{detail.resolution.pr_branch}</code>
+                    </span>
+                  )}
+                  {detail.resolution.repro_test_path && (
+                    <span className="kv-chip">
+                      <strong>Repro Test:</strong>{" "}
+                      <code>{detail.resolution.repro_test_path}</code>
+                    </span>
+                  )}
+                </div>
+              )}
+
+              {detail.resolution.verification_test_output && (
+                <div className="evidence-item" style={{ marginBottom: "10px" }}>
+                  <div className="evidence-meta">Verification Test Output</div>
+                  <div className="small" style={{ whiteSpace: "pre-wrap" }}>
+                    {detail.resolution.verification_test_output}
+                  </div>
+                </div>
+              )}
+
+              {detail.resolution.cited_evidence.length > 0 && (
+                <div>
+                  <strong className="small" style={{ display: "block", marginBottom: "6px" }}>
+                    Cited Code, Logs &amp; Database Evidence
+                  </strong>
+                  <div className="evidence-list">
+                    {detail.resolution.cited_evidence.map((ev, i) => (
+                      <div key={i} className="evidence-item">
+                        <div className="evidence-meta">
+                          <span>{formatLabel(ev.source)}</span>
+                        </div>
+                        <div className="small">{ev.detail}</div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {detail.resolution.hypotheses.length > 0 && (
+                <details style={{ marginTop: "10px" }}>
+                  <summary className="small muted" style={{ cursor: "pointer" }}>
+                    Investigation hypotheses ({detail.resolution.hypotheses.length})
+                  </summary>
+                  <ul className="clean-list small" style={{ marginTop: "6px" }}>
+                    {detail.resolution.hypotheses.map((h, i) => (
+                      <li key={i}>{h}</li>
+                    ))}
+                  </ul>
+                </details>
+              )}
+            </div>
+          )}
+
+          {detail.current_classification &&
+            detail.current_classification.evidence.length > 0 && (
+              <div>
+                <strong className="small" style={{ display: "block", marginBottom: "6px" }}>
+                  Classification Evidence
+                </strong>
+                <div className="evidence-list">
+                  {detail.current_classification.evidence.map((ev, idx) => (
+                    <div key={idx} className="evidence-item">
+                      <div className="small">{ev}</div>
+                    </div>
+                  ))}
+                </div>
               </div>
             )}
-            <div style={{ marginTop: "0.45rem" }}>
-              <strong>Evidence:</strong>
-              <ul style={{ margin: "0.25rem 0", paddingLeft: "1.2rem" }}>
-                {cls.evidence.map((ev, idx) => (
-                  <li key={idx}>{ev}</li>
-                ))}
-              </ul>
-            </div>
-          </div>
-        )}
-      </div>
+        </section>
+      )}
 
-      {/* Requester Confirm / Reopen (for both PRD and bug cases) */}
-      {isOwnerRequester && (
-        <div className="card">
-          <h3>Requester Confirmation</h3>
-          <div className="grid-2">
+      {/* 5. PRD / CONFLICTS */}
+      {hasPrdSection && (
+        <section className="card">
+          <h3>Product Requirements &amp; Stakeholder Conflicts</h3>
+
+          {detail.prd_versions.length === 0 ? (
+            <div className="empty-state" style={{ marginBottom: "14px" }}>
+              No PRD drafted yet for this feature or enhancement.
+            </div>
+          ) : (
             <div>
-              <label htmlFor="confirm-notes">Confirm Notes (optional)</label>
-              <input
-                id="confirm-notes"
-                type="text"
-                value={confirmNotes}
-                onChange={(e) => setConfirmNotes(e.target.value)}
-                placeholder="Verified working as expected"
-              />
-              <button
-                type="button"
-                className="success"
-                style={{ marginTop: "0.5rem" }}
-                disabled={!!busyAction}
-                onClick={() => void handleConfirm()}
-              >
-                Confirm Solution
-              </button>
-            </div>
-            <form onSubmit={handleReopen}>
-              <label htmlFor="reopen-reason">Reopen Reason</label>
-              <input
-                id="reopen-reason"
-                type="text"
-                value={reopenReason}
-                onChange={(e) => setReopenReason(e.target.value)}
-                required
-                placeholder="Explain what is still missing or broken..."
-              />
-              <button
-                type="submit"
-                className="danger"
-                style={{ marginTop: "0.5rem" }}
-                disabled={!!busyAction}
-              >
-                Reopen Case
-              </button>
-            </form>
-          </div>
-        </div>
-      )}
-
-      {/* Investigation & PR Resolution */}
-      {data.resolution && (
-        <div className="card">
-          <div className="space-between">
-            <h3>Investigation &amp; Resolution</h3>
-            <span className="badge badge-green">{data.resolution.verdict}</span>
-          </div>
-          <p><strong>Expected:</strong> {data.resolution.expected_behavior}</p>
-          <p><strong>Actual:</strong> {data.resolution.actual_behavior}</p>
-          <p><strong>Root Cause:</strong> {data.resolution.root_cause}</p>
-          {data.resolution.pr_url && (
-            <p>
-              <strong>Pull Request:</strong>{" "}
-              <a href={data.resolution.pr_url} target="_blank" rel="noreferrer">
-                {data.resolution.pr_url}
-              </a>{" "}
-              (branch <code>{data.resolution.pr_branch}</code>)
-            </p>
-          )}
-          <div className="muted">
-            Retries: {data.resolution.retry_count} · Demo failure flag:{" "}
-            {data.resolution.demo_wrong_first_patch ? "ON" : "OFF"}
-          </div>
-          {data.resolution.cited_evidence.length > 0 && (
-            <div style={{ marginTop: "0.5rem" }}>
-              <strong>Cited Investigation Evidence:</strong>
-              <ul style={{ margin: "0.25rem 0", paddingLeft: "1.2rem" }}>
-                {data.resolution.cited_evidence.map((ev, i) => (
-                  <li key={i}>
-                    <code>{ev.source}</code>: {ev.detail}
-                  </li>
-                ))}
-              </ul>
-            </div>
-          )}
-        </div>
-      )}
-
-      {/* Chat & Intake Conversation */}
-      <div className="card">
-        <h3>Conversation &amp; Facts</h3>
-        <div className="grid-2" style={{ marginBottom: "0.75rem" }}>
-          <div>
-            <strong>Known Facts</strong>
-            {data.known_facts.length === 0 ? (
-              <p className="muted">None extracted yet.</p>
-            ) : (
-              <ul style={{ margin: "0.25rem 0", paddingLeft: "1.2rem" }}>
-                {data.known_facts.map((f) => (
-                  <li key={f.fact_key}>
-                    <code>{f.fact_key}</code>: {f.fact_value}
-                  </li>
-                ))}
-              </ul>
-            )}
-          </div>
-          <div>
-            <strong>Declined / Unknown (&quot;I don&apos;t know&quot;)</strong>
-            {data.unknown_items.length === 0 ? (
-              <p className="muted">None.</p>
-            ) : (
-              <ul style={{ margin: "0.25rem 0", paddingLeft: "1.2rem" }}>
-                {data.unknown_items.map((f) => (
-                  <li key={f.fact_key}>
-                    <code>{f.fact_key}</code>: {f.fact_value}
-                  </li>
-                ))}
-              </ul>
-            )}
-          </div>
-        </div>
-
-        {data.messages.map((m) => (
-          <div key={m.id} className={`msg ${m.role === "user" ? "msg-user" : "msg-assistant"}`}>
-            <div className="muted" style={{ fontSize: "0.78rem" }}>
-              {m.role.toUpperCase()} · Turn {m.turn_number}
-            </div>
-            <div>{m.content}</div>
-          </div>
-        ))}
-
-        {data.questions.length > 0 && (
-          <div className="alert-info">
-            <strong>Questions:</strong>
-            <ul style={{ margin: "0.25rem 0", paddingLeft: "1.2rem" }}>
-              {data.questions.map((q, idx) => (
-                <li key={idx}>{q}</li>
-              ))}
-            </ul>
-          </div>
-        )}
-
-        {(isOwnerRequester || isEngineerOrAdmin) && data.turn_count < 5 && (
-          <form onSubmit={handleSendMessage} style={{ marginTop: "0.75rem" }}>
-            <label htmlFor="chat-reply">Follow-up Message</label>
-            <textarea
-              id="chat-reply"
-              value={reply}
-              onChange={(e) => setReply(e.target.value)}
-              placeholder="Reply to questions or share new information..."
-              required
-            />
-            <button type="submit" style={{ marginTop: "0.5rem" }} disabled={!!busyAction}>
-              Send Message
-            </button>
-          </form>
-        )}
-      </div>
-
-      {/* PRD Versions, Diffs, Conflicts, Approval */}
-      {(isFeatureOrEnhancement || data.prd_versions.length > 0) && (
-        <div className="card">
-          <div className="space-between">
-            <h3>Product Requirements (PRD)</h3>
-            {data.approvals.length > 0 && (
-              <span className="badge badge-green">
-                Approved v{data.approvals[data.approvals.length - 1].version_number}
-              </span>
-            )}
-          </div>
-
-          <form onSubmit={handleGeneratePrd} style={{ marginBottom: "1rem" }}>
-            <label htmlFor="prd-ctx">New Info / Context for PRD Draft or Version Update</label>
-            <div className="row">
-              <input
-                id="prd-ctx"
-                type="text"
-                value={prdContext}
-                onChange={(e) => setPrdContext(e.target.value)}
-                placeholder="Optional new requirements, users, baseline, or answers..."
-                style={{ flex: 1 }}
-              />
-              <button type="submit" disabled={!!busyAction}>
-                {data.prd_versions.length === 0 ? "Generate PRD v1" : "Create New PRD Version"}
-              </button>
-            </div>
-          </form>
-
-          {data.prd_versions.length > 0 && activePrd && (
-            <>
               <div className="tabs">
-                {data.prd_versions.map((v) => (
+                {detail.prd_versions.map((v) => (
                   <button
-                    key={v.id}
+                    key={v.version_number}
                     type="button"
-                    className={`tab-btn ${v.version_number === activePrd.version_number ? "active" : ""}`}
+                    className={`tab-btn ${
+                      activePrd?.version_number === v.version_number ? "active" : ""
+                    }`}
                     onClick={() => setSelectedPrdVersion(v.version_number)}
                   >
-                    v{v.version_number} ({v.status})
+                    v{v.version_number} ({formatLabel(v.status)})
                   </button>
                 ))}
               </div>
 
-              {activePrd.discovery_questions.length > 0 && (
-                <div className="alert-info">
-                  <strong>Discovery Questions (Problem / Users / Process / Baseline):</strong>
-                  <ul style={{ margin: "0.25rem 0", paddingLeft: "1.2rem" }}>
-                    {activePrd.discovery_questions.map((q, i) => (
-                      <li key={i}>{q}</li>
-                    ))}
-                  </ul>
-                </div>
-              )}
-
-              <div className="grid-2">
+              {activePrd && (
                 <div>
-                  <p><strong>Problem:</strong> {activePrd.content.problem}</p>
-                  <p><strong>Users:</strong> {activePrd.content.users}</p>
-                  <p><strong>Current Process:</strong> {activePrd.content.current_process}</p>
-                  <p><strong>Baseline:</strong> {activePrd.content.baseline}</p>
-                </div>
-                <div>
-                  <p><strong>Diff from Previous:</strong></p>
-                  <pre>{JSON.stringify(activePrd.diff_from_previous, null, 2)}</pre>
-                </div>
-              </div>
+                  <div className="section-header" style={{ marginBottom: "10px" }}>
+                    <span className={statusBadgeClass(activePrd.status)}>
+                      {formatLabel(activePrd.status)}
+                    </span>
+                    <span className="small muted">
+                      Created by {activePrd.created_by || "system"} ·{" "}
+                      {formatTimestamp(activePrd.created_at)}
+                    </span>
+                  </div>
 
-              <h4>Requirements</h4>
-              <table>
-                <thead>
-                  <tr>
-                    <th>ID</th>
-                    <th>Requirement</th>
-                    <th>Source</th>
-                    <th>Priority</th>
-                    <th>Status</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {activePrd.content.requirements.map((r) => (
-                    <tr key={r.id}>
-                      <td><code>{r.id}</code></td>
-                      <td>{r.text}</td>
-                      <td>{r.source}</td>
-                      <td>{r.priority}</td>
-                      <td><span className="badge">{r.status}</span></td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-
-              <div className="grid-2" style={{ marginTop: "0.85rem" }}>
-                <div>
-                  <strong>Scope</strong>
-                  <ul>{activePrd.content.scope.map((s, i) => <li key={i}>{s}</li>)}</ul>
-                  <strong>Out of Scope</strong>
-                  <ul>{activePrd.content.out_of_scope.map((s, i) => <li key={i}>{s}</li>)}</ul>
-                  <strong>Edge Cases</strong>
-                  <ul>{activePrd.content.edge_cases.map((s, i) => <li key={i}>{s}</li>)}</ul>
-                </div>
-                <div>
-                  <strong>Acceptance Criteria</strong>
-                  <ul>{activePrd.content.acceptance_criteria.map((s, i) => <li key={i}>{s}</li>)}</ul>
-                  <strong>Metrics</strong>
-                  <ul>{activePrd.content.metrics.map((s, i) => <li key={i}>{s}</li>)}</ul>
-                  <strong>Open Questions</strong>
-                  <ul>{activePrd.content.open_questions.map((s, i) => <li key={i}>{s}</li>)}</ul>
-                </div>
-              </div>
-
-              {activePrd.alternatives.length > 0 && (
-                <div>
-                  <strong>Alternatives Considered</strong>
-                  <table>
-                    <thead>
-                      <tr>
-                        <th>Option</th>
-                        <th>Pros</th>
-                        <th>Cons</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {activePrd.alternatives.map((a, i) => (
-                        <tr key={i}>
-                          <td>{a.option}</td>
-                          <td>{a.pros}</td>
-                          <td>{a.cons}</td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-              )}
-
-              {isStakeholder && (
-                <div style={{ marginTop: "1rem", paddingTop: "0.75rem", borderTop: "1px solid #e2e8f0" }}>
-                  <h4>Stakeholder Approval (v{activePrd.version_number})</h4>
-                  {openConflicts.length > 0 ? (
-                    <div className="alert-error">
-                      Approval is blocked until all {openConflicts.length} open conflict(s) are resolved.
+                  <div className="grid-2" style={{ marginBottom: "12px" }}>
+                    <div className="evidence-item">
+                      <div className="evidence-meta">Problem Statement</div>
+                      <div className="small">{activePrd.content.problem || "TBD"}</div>
                     </div>
-                  ) : (
-                    <div className="row">
-                      <input
-                        type="text"
-                        value={approveNotes}
-                        onChange={(e) => setApproveNotes(e.target.value)}
-                        placeholder="Approval notes (optional)"
-                        style={{ flex: 1 }}
-                      />
-                      <button
-                        type="button"
-                        className="success"
-                        disabled={!!busyAction}
-                        onClick={() => void handleApprovePrd(activePrd.version_number)}
-                      >
-                        Approve PRD v{activePrd.version_number} &amp; Create Tickets
-                      </button>
+                    <div className="evidence-item">
+                      <div className="evidence-meta">Target Users</div>
+                      <div className="small">{activePrd.content.users || "TBD"}</div>
+                    </div>
+                    <div className="evidence-item">
+                      <div className="evidence-meta">Current Process</div>
+                      <div className="small">
+                        {activePrd.content.current_process || "TBD"}
+                      </div>
+                    </div>
+                    <div className="evidence-item">
+                      <div className="evidence-meta">Baseline</div>
+                      <div className="small">{activePrd.content.baseline || "TBD"}</div>
+                    </div>
+                    <div className="evidence-item">
+                      <div className="evidence-meta">In Scope</div>
+                      {activePrd.content.scope.length > 0 ? (
+                        <ul className="clean-list small">
+                          {activePrd.content.scope.map((item, i) => (
+                            <li key={i}>{item}</li>
+                          ))}
+                        </ul>
+                      ) : (
+                        <div className="small">TBD</div>
+                      )}
+                    </div>
+                    <div className="evidence-item">
+                      <div className="evidence-meta">Out of Scope</div>
+                      {activePrd.content.out_of_scope.length > 0 ? (
+                        <ul className="clean-list small">
+                          {activePrd.content.out_of_scope.map((item, i) => (
+                            <li key={i}>{item}</li>
+                          ))}
+                        </ul>
+                      ) : (
+                        <div className="small">TBD</div>
+                      )}
+                    </div>
+                  </div>
+
+                  {activePrd.content.requirements.length > 0 && (
+                    <div style={{ marginBottom: "12px" }}>
+                      <strong className="small" style={{ display: "block", marginBottom: "6px" }}>
+                        Requirements ({activePrd.content.requirements.length})
+                      </strong>
+                      <div className="table-wrap">
+                        <table>
+                          <thead>
+                            <tr>
+                              <th>ID</th>
+                              <th>Requirement</th>
+                              <th>Source</th>
+                              <th>Priority</th>
+                              <th>Status</th>
+                            </tr>
+                          </thead>
+                          <tbody>
+                            {activePrd.content.requirements.map((r) => (
+                              <tr key={r.id}>
+                                <td>
+                                  <code>{r.id}</code>
+                                </td>
+                                <td className="small">{r.text}</td>
+                                <td className="small muted">{r.source}</td>
+                                <td className="small">{r.priority}</td>
+                                <td>
+                                  <span className={statusBadgeClass(r.status)}>
+                                    {formatLabel(r.status)}
+                                  </span>
+                                </td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      </div>
                     </div>
                   )}
+
+                  <div className="grid-2" style={{ marginBottom: "12px" }}>
+                    {activePrd.content.acceptance_criteria.length > 0 && (
+                      <div className="evidence-item">
+                        <div className="evidence-meta">Acceptance Criteria</div>
+                        <ul className="clean-list small">
+                          {activePrd.content.acceptance_criteria.map((item, i) => (
+                            <li key={i}>{item}</li>
+                          ))}
+                        </ul>
+                      </div>
+                    )}
+                    {activePrd.content.metrics.length > 0 && (
+                      <div className="evidence-item">
+                        <div className="evidence-meta">Success Metrics</div>
+                        <ul className="clean-list small">
+                          {activePrd.content.metrics.map((item, i) => (
+                            <li key={i}>{item}</li>
+                          ))}
+                        </ul>
+                      </div>
+                    )}
+                    {activePrd.content.edge_cases.length > 0 && (
+                      <div className="evidence-item">
+                        <div className="evidence-meta">Edge Cases</div>
+                        <ul className="clean-list small">
+                          {activePrd.content.edge_cases.map((item, i) => (
+                            <li key={i}>{item}</li>
+                          ))}
+                        </ul>
+                      </div>
+                    )}
+                    {activePrd.content.open_questions.length > 0 && (
+                      <div className="evidence-item">
+                        <div className="evidence-meta">Open Questions</div>
+                        <ul className="clean-list small">
+                          {activePrd.content.open_questions.map((item, i) => (
+                            <li key={i}>{item}</li>
+                          ))}
+                        </ul>
+                      </div>
+                    )}
+                  </div>
+
+                  {activePrd.alternatives.length > 0 && (
+                    <div className="evidence-item" style={{ marginBottom: "12px" }}>
+                      <div className="evidence-meta">Considered Alternatives</div>
+                      <ul className="clean-list small">
+                        {activePrd.alternatives.map((alt, i) => (
+                          <li key={i}>
+                            <strong>{alt.option}</strong> — Pros: {alt.pros} | Cons:{" "}
+                            {alt.cons}
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
+                  )}
+
+                  <PrdDiffPanel diff={activePrd.diff_from_previous} />
                 </div>
               )}
-            </>
+            </div>
           )}
-        </div>
-      )}
 
-      {/* Stakeholder Feedback & Conflicts */}
-      {(isStakeholderOrAdmin || data.conflicts.length > 0) && data.prd_versions.length > 0 && (
-        <div className="card">
-          <h3>Stakeholder Feedback &amp; Conflicts ({data.conflicts.length})</h3>
-          {isStakeholderOrAdmin && (
-            <form onSubmit={handleStakeholderFeedback} style={{ marginBottom: "1rem" }}>
+          {detail.approvals.length > 0 && (
+            <div style={{ marginTop: "14px" }}>
+              <strong className="small" style={{ display: "block", marginBottom: "6px" }}>
+                Approvals
+              </strong>
+              <div className="evidence-list">
+                {detail.approvals.map((ap) => (
+                  <div key={ap.id} className="evidence-item">
+                    <div className="section-header" style={{ marginBottom: "4px" }}>
+                      <span className="badge badge-green">
+                        v{ap.version_number} approved by {ap.approved_by}
+                      </span>
+                      <span className="small muted">{formatTimestamp(ap.created_at)}</span>
+                    </div>
+                    {ap.notes && <div className="small">{ap.notes}</div>}
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {detail.conflicts.length > 0 && (
+            <div style={{ marginTop: "16px" }}>
+              <strong className="small" style={{ display: "block", marginBottom: "8px" }}>
+                Stakeholder Conflicts ({detail.conflicts.length})
+              </strong>
+              <div className="evidence-list">
+                {detail.conflicts.map((c) => {
+                  const selectedOpt =
+                    conflictOption[c.id] ?? c.proposed_options?.[0]?.option ?? "";
+                  return (
+                    <div key={c.id} className="evidence-item">
+                      <div className="section-header" style={{ marginBottom: "8px" }}>
+                        <strong>
+                          #{c.id}: {c.topic}
+                        </strong>
+                        <span className={statusBadgeClass(c.status)}>
+                          {formatLabel(c.status)}
+                        </span>
+                      </div>
+                      <ul className="clean-list small" style={{ marginBottom: "8px" }}>
+                        <li>
+                          <strong>{c.position_a_author_name}:</strong> {c.position_a_text}
+                        </li>
+                        <li>
+                          <strong>{c.position_b_author_name}:</strong> {c.position_b_text}
+                        </li>
+                      </ul>
+                      {c.proposed_options.length > 0 && (
+                        <div className="small muted" style={{ marginBottom: "8px" }}>
+                          <strong>Proposed options:</strong>{" "}
+                          {c.proposed_options
+                            .map((o) => `${o.option} (${o.impact})`)
+                            .join(" | ")}
+                        </div>
+                      )}
+                      {c.status === "resolved" ? (
+                        <div className="alert alert-success" style={{ marginBottom: 0 }}>
+                          <strong>Decision ({c.chosen_option}):</strong> {c.decision}
+                          {c.decision_reason && ` — ${c.decision_reason}`}
+                          {c.decided_by && ` (by ${c.decided_by})`}
+                        </div>
+                      ) : (
+                        isStakeholder && (
+                          <div
+                            style={{
+                              marginTop: "10px",
+                              paddingTop: "10px",
+                              borderTop: "1px solid var(--border)",
+                            }}
+                          >
+                            <div className="grid-2">
+                              <div className="form-group">
+                                <label htmlFor={`opt-${c.id}`}>Chosen Option</label>
+                                {c.proposed_options.length > 0 ? (
+                                  <select
+                                    id={`opt-${c.id}`}
+                                    value={selectedOpt}
+                                    onChange={(e) =>
+                                      setConflictOption((prev) => ({
+                                        ...prev,
+                                        [c.id]: e.target.value,
+                                      }))
+                                    }
+                                  >
+                                    {c.proposed_options.map((o) => (
+                                      <option key={o.option} value={o.option}>
+                                        {o.option}
+                                      </option>
+                                    ))}
+                                  </select>
+                                ) : (
+                                  <input
+                                    id={`opt-${c.id}`}
+                                    type="text"
+                                    value={selectedOpt}
+                                    onChange={(e) =>
+                                      setConflictOption((prev) => ({
+                                        ...prev,
+                                        [c.id]: e.target.value,
+                                      }))
+                                    }
+                                    placeholder="Option name"
+                                  />
+                                )}
+                              </div>
+                              <div className="form-group">
+                                <label htmlFor={`dec-${c.id}`}>Decision Summary</label>
+                                <input
+                                  id={`dec-${c.id}`}
+                                  type="text"
+                                  value={conflictDecision[c.id] ?? ""}
+                                  onChange={(e) =>
+                                    setConflictDecision((prev) => ({
+                                      ...prev,
+                                      [c.id]: e.target.value,
+                                    }))
+                                  }
+                                  placeholder="Final agreed requirement"
+                                />
+                              </div>
+                            </div>
+                            <div className="form-group">
+                              <label htmlFor={`rsn-${c.id}`}>Decision Reason</label>
+                              <input
+                                id={`rsn-${c.id}`}
+                                type="text"
+                                value={conflictReason[c.id] ?? ""}
+                                onChange={(e) =>
+                                  setConflictReason((prev) => ({
+                                    ...prev,
+                                    [c.id]: e.target.value,
+                                  }))
+                                }
+                                placeholder="Why this option was chosen"
+                              />
+                            </div>
+                            <button
+                              type="button"
+                              disabled={resolvingConflictId === c.id}
+                              onClick={() => void handleResolveConflict(c)}
+                            >
+                              {resolvingConflictId === c.id
+                                ? "Resolving..."
+                                : "Resolve Conflict"}
+                            </button>
+                          </div>
+                        )
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+
+          {(isOwner || isStakeholder) && (
+            <>
+              <div className="divider" />
               <div className="grid-2">
-                <div>
-                  <label htmlFor="fb-topic">Topic (optional)</label>
-                  <input
-                    id="fb-topic"
-                    type="text"
-                    value={fbTopic}
-                    onChange={(e) => setFbTopic(e.target.value)}
-                    placeholder="e.g. Data retention"
-                  />
-                </div>
-                <div>
-                  <label htmlFor="fb-stmt">Stakeholder Input</label>
-                  <input
-                    id="fb-stmt"
-                    type="text"
-                    value={fbStatement}
-                    onChange={(e) => setFbStatement(e.target.value)}
-                    required
-                    placeholder="State requirement or constraint..."
-                  />
-                </div>
-              </div>
-              <button type="submit" style={{ marginTop: "0.5rem" }} disabled={!!busyAction}>
-                Submit Stakeholder Input
-              </button>
-            </form>
-          )}
+                <form onSubmit={handleGeneratePrd}>
+                  <strong className="small" style={{ display: "block", marginBottom: "6px" }}>
+                    {detail.prd_versions.length > 0
+                      ? "Generate Next PRD Version"
+                      : "Generate PRD"}
+                  </strong>
+                  <div className="form-group">
+                    <input
+                      type="text"
+                      value={prdContext}
+                      onChange={(e) => setPrdContext(e.target.value)}
+                      placeholder="Additional context for the PRD (optional)"
+                      disabled={generatingPrd}
+                    />
+                  </div>
+                  <button type="submit" disabled={generatingPrd}>
+                    {generatingPrd ? "Generating PRD..." : "Generate PRD"}
+                  </button>
+                </form>
 
-          {data.conflicts.map((c) => (
-            <div key={c.id} className="card" style={{ background: "#f8fafc" }}>
-              <div className="space-between">
-                <strong>Conflict #{c.id}: {c.topic}</strong>
-                <span className={`badge ${c.status === "open" ? "badge-red" : "badge-green"}`}>
-                  {c.status}
-                </span>
+                {isStakeholder && (
+                  <form onSubmit={handleStakeholderFeedback}>
+                    <strong className="small" style={{ display: "block", marginBottom: "6px" }}>
+                      Add Stakeholder Requirement / Feedback
+                    </strong>
+                    <div className="form-group">
+                      <input
+                        type="text"
+                        value={stakeholderTopic}
+                        onChange={(e) => setStakeholderTopic(e.target.value)}
+                        placeholder="Topic (optional, e.g. timeline)"
+                        disabled={submittingFeedback}
+                      />
+                    </div>
+                    <div className="form-group">
+                      <input
+                        type="text"
+                        value={stakeholderStatement}
+                        onChange={(e) => setStakeholderStatement(e.target.value)}
+                        placeholder="Stakeholder requirement or constraint"
+                        disabled={submittingFeedback}
+                        required
+                      />
+                    </div>
+                    <button
+                      type="submit"
+                      className="secondary"
+                      disabled={submittingFeedback || !stakeholderStatement.trim()}
+                    >
+                      {submittingFeedback ? "Submitting..." : "Submit Stakeholder Input"}
+                    </button>
+                  </form>
+                )}
               </div>
-              <p><strong>{c.position_a_author_name}:</strong> {c.position_a_text}</p>
-              <p><strong>{c.position_b_author_name}:</strong> {c.position_b_text}</p>
-              {c.status === "resolved" ? (
-                <div className="alert-info" style={{ marginBottom: 0 }}>
-                  <strong>Decision:</strong> {c.decision} ({c.chosen_option}) — <em>{c.decision_reason}</em>
-                </div>
-              ) : isStakeholderOrAdmin ? (
-                <div style={{ marginTop: "0.5rem" }}>
-                  <div className="muted" style={{ marginBottom: "0.35rem" }}>
-                    Options: {c.proposed_options.map((o) => o.option).join(" | ")}
-                  </div>
-                  <div className="grid-2">
+
+              {isStakeholder && latestPrd && latestPrd.status !== "approved" && (
+                <div
+                  style={{
+                    marginTop: "14px",
+                    paddingTop: "14px",
+                    borderTop: "1px solid var(--border)",
+                  }}
+                >
+                  <strong className="small" style={{ display: "block", marginBottom: "6px" }}>
+                    Stakeholder Approval (v{latestPrd.version_number})
+                  </strong>
+                  {openConflicts.length > 0 && (
+                    <div className="alert alert-error">
+                      Resolve all {openConflicts.length} open conflict(s) before approving
+                      this PRD.
+                    </div>
+                  )}
+                  <div className="flex-row">
                     <input
                       type="text"
-                      placeholder="Chosen option"
-                      value={conflictOption[c.id] || (c.proposed_options[0]?.option ?? "")}
-                      onChange={(e) =>
-                        setConflictOption((prev) => ({ ...prev, [c.id]: e.target.value }))
-                      }
-                    />
-                    <input
-                      type="text"
-                      placeholder="Final decision statement"
-                      value={conflictDecision[c.id] || ""}
-                      onChange={(e) =>
-                        setConflictDecision((prev) => ({ ...prev, [c.id]: e.target.value }))
-                      }
-                    />
-                  </div>
-                  <div className="row" style={{ marginTop: "0.45rem" }}>
-                    <input
-                      type="text"
-                      placeholder="Decision reason (required)"
-                      value={conflictReason[c.id] || ""}
-                      onChange={(e) =>
-                        setConflictReason((prev) => ({ ...prev, [c.id]: e.target.value }))
-                      }
+                      value={approvalNotes}
+                      onChange={(e) => setApprovalNotes(e.target.value)}
+                      placeholder="Approval notes (optional)"
+                      disabled={approvingPrd || openConflicts.length > 0}
                       style={{ flex: 1 }}
                     />
                     <button
                       type="button"
-                      disabled={!!busyAction}
-                      onClick={() => {
-                        if (!conflictOption[c.id] && c.proposed_options[0]?.option) {
-                          setConflictOption((prev) => ({
-                            ...prev,
-                            [c.id]: c.proposed_options[0].option,
-                          }));
-                        }
-                        void handleResolveConflict(c.id);
-                      }}
+                      className="success"
+                      disabled={approvingPrd || openConflicts.length > 0}
+                      onClick={() => void handleApprovePrd()}
                     >
-                      Resolve Conflict
+                      {approvingPrd
+                        ? "Approving..."
+                        : `Approve PRD v${latestPrd.version_number}`}
                     </button>
                   </div>
                 </div>
-              ) : null}
-            </div>
-          ))}
-        </div>
+              )}
+            </>
+          )}
+        </section>
       )}
 
-      {/* Implementation Tickets */}
-      {data.tickets.length > 0 && (
-        <div className="card">
-          <h3>Implementation Tickets ({data.tickets.length})</h3>
-          <table>
-            <thead>
-              <tr>
-                <th>Ticket</th>
-                <th>Requirements</th>
-                <th>Status</th>
-                <th>Blocker</th>
-                {isEngineerOrAdmin && <th>Update</th>}
-              </tr>
-            </thead>
-            <tbody>
-              {data.tickets.map((t) => (
-                <tr key={t.id}>
-                  <td>
-                    <code>{t.id}</code>
-                    <div>{t.title}</div>
-                  </td>
-                  <td>
-                    {t.requirement_ids.map((rid) => (
-                      <span key={rid} className="badge" style={{ marginRight: "0.25rem" }}>
-                        {rid}
+      {/* 6. TICKETS */}
+      {detail.tickets.length > 0 && (
+        <section className="card">
+          <h3>Engineering Tickets ({detail.tickets.length})</h3>
+          <div className="evidence-list">
+            {detail.tickets.map((t) => {
+              const draft = ticketDrafts[t.id] || {
+                status: t.status,
+                blockerReason: t.blocker_reason || "",
+              };
+              return (
+                <div key={t.id} className="evidence-item">
+                  <div className="section-header" style={{ marginBottom: "6px" }}>
+                    <div>
+                      <code>{t.id}</code>{" "}
+                      <strong style={{ marginLeft: "6px" }}>{t.title}</strong>
+                    </div>
+                    <span className={statusBadgeClass(t.status)}>
+                      {formatLabel(t.status)}
+                    </span>
+                  </div>
+                  <div className="small" style={{ marginBottom: "8px" }}>
+                    {t.description}
+                  </div>
+                  <div className="kv-chips" style={{ marginBottom: isEngineer ? "10px" : 0 }}>
+                    {t.assigned_to && (
+                      <span className="kv-chip">
+                        <strong>Assigned:</strong> {t.assigned_to}
+                      </span>
+                    )}
+                    {t.requirement_ids.map((reqId) => (
+                      <span key={reqId} className="kv-chip">
+                        <code>{reqId}</code>
                       </span>
                     ))}
-                  </td>
-                  <td><span className="badge badge-blue">{t.status}</span></td>
-                  <td>{t.blocker_reason || "—"}</td>
-                  {isEngineerOrAdmin && (
-                    <td>
-                      <div className="row">
-                        <select
-                          value={ticketStatus[t.id] || t.status}
-                          onChange={(e) =>
-                            setTicketStatus((prev) => ({ ...prev, [t.id]: e.target.value }))
-                          }
-                          style={{ width: 130 }}
-                        >
-                          <option value="todo">todo</option>
-                          <option value="in_progress">in_progress</option>
-                          <option value="blocked">blocked</option>
-                          <option value="done">done</option>
-                        </select>
-                        {(ticketStatus[t.id] || t.status) === "blocked" && (
-                          <input
-                            type="text"
-                            placeholder="Blocker reason"
-                            value={ticketBlocker[t.id] || ""}
-                            onChange={(e) =>
-                              setTicketBlocker((prev) => ({ ...prev, [t.id]: e.target.value }))
-                            }
-                            style={{ width: 180 }}
-                          />
-                        )}
-                        <button
-                          type="button"
-                          disabled={!!busyAction}
-                          onClick={() => void handleUpdateTicket(t.id)}
-                        >
-                          Save
-                        </button>
-                      </div>
-                    </td>
+                    {t.blocker_reason && (
+                      <span className="badge badge-red">
+                        Blocker: {t.blocker_reason}
+                      </span>
+                    )}
+                  </div>
+                  {isEngineer && (
+                    <div
+                      className="flex-row"
+                      style={{
+                        marginTop: "8px",
+                        paddingTop: "8px",
+                        borderTop: "1px solid var(--border)",
+                      }}
+                    >
+                      <select
+                        value={draft.status}
+                        onChange={(e) =>
+                          setTicketDrafts((prev) => ({
+                            ...prev,
+                            [t.id]: { ...draft, status: e.target.value },
+                          }))
+                        }
+                        style={{ width: "auto", minWidth: "145px" }}
+                      >
+                        <option value="todo">todo</option>
+                        <option value="in_progress">in_progress</option>
+                        <option value="blocked">blocked</option>
+                        <option value="done">done</option>
+                      </select>
+                      <input
+                        type="text"
+                        placeholder="Blocker reason (if blocked)"
+                        value={draft.blockerReason}
+                        onChange={(e) =>
+                          setTicketDrafts((prev) => ({
+                            ...prev,
+                            [t.id]: { ...draft, blockerReason: e.target.value },
+                          }))
+                        }
+                        style={{ flex: 1 }}
+                      />
+                      <button
+                        type="button"
+                        disabled={updatingTicketId === t.id}
+                        onClick={() => void handleUpdateTicket(t)}
+                      >
+                        {updatingTicketId === t.id ? "Saving..." : "Update Ticket"}
+                      </button>
+                    </div>
                   )}
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+                </div>
+              );
+            })}
+          </div>
+        </section>
       )}
 
-      {/* Audit Timeline */}
-      <div className="card">
-        <h3>Audit Timeline ({data.audit_log.length})</h3>
-        <table>
-          <thead>
-            <tr>
-              <th>Time</th>
-              <th>Event</th>
-              <th>Actor</th>
-              <th>Model / Tokens</th>
-              <th>Details</th>
-            </tr>
-          </thead>
-          <tbody>
-            {data.audit_log.map((a) => (
-              <tr key={a.id}>
-                <td className="muted">{new Date(a.created_at).toLocaleString()}</td>
-                <td><code>{a.event_type}</code></td>
-                <td>{a.actor}</td>
-                <td className="muted">
-                  {a.model_used ? `${a.model_used} (${a.total_tokens ?? 0} tok)` : "—"}
-                </td>
-                <td className="muted" style={{ maxWidth: 340, wordBreak: "break-word" }}>
-                  {JSON.stringify(a.details)}
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
+      {/* 7. AUDIT TIMELINE */}
+      {detail.audit_log.length > 0 && (
+        <section className="card">
+          <h3>Audit Timeline ({detail.audit_log.length})</h3>
+          <ul className="timeline">
+            {detail.audit_log.map((a, idx) => {
+              const evtLower = (a.event_type || "").toLowerCase();
+              const dotClass =
+                evtLower.includes("fail") ||
+                evtLower.includes("error") ||
+                evtLower.includes("conflict") ||
+                evtLower.includes("reopen")
+                  ? "timeline-dot timeline-dot-red"
+                  : evtLower.includes("approv") ||
+                    evtLower.includes("confirm") ||
+                    evtLower.includes("resolv") ||
+                    evtLower.includes("pr_")
+                  ? "timeline-dot timeline-dot-green"
+                  : "timeline-dot";
+              const detailEntries = formatDetailEntries(a.details);
+              return (
+                <li key={a.id || idx} className="timeline-item">
+                  <span className={dotClass} aria-hidden="true" />
+                  <div className="timeline-card">
+                    <div className="section-header" style={{ marginBottom: "6px" }}>
+                      <div className="flex-row">
+                        <strong style={{ fontSize: "0.9rem" }}>
+                          {formatLabel(a.event_type)}
+                        </strong>
+                        {a.actor && (
+                          <span className="badge badge-slate">{a.actor}</span>
+                        )}
+                      </div>
+                      <span className="small muted">{formatTimestamp(a.created_at)}</span>
+                    </div>
+
+                    {(a.model_used ||
+                      (a.total_tokens !== null && a.total_tokens > 0) ||
+                      (a.latency_ms !== null && a.latency_ms > 0) ||
+                      detailEntries.length > 0) && (
+                      <div className="kv-chips">
+                        {a.model_used && (
+                          <span className="kv-chip">
+                            <strong>Model:</strong> {a.model_used}
+                          </span>
+                        )}
+                        {a.total_tokens !== null && a.total_tokens > 0 && (
+                          <span className="kv-chip">
+                            <strong>Tokens:</strong> {a.total_tokens}
+                          </span>
+                        )}
+                        {a.latency_ms !== null && a.latency_ms > 0 && (
+                          <span className="kv-chip">
+                            <strong>Latency:</strong> {a.latency_ms} ms
+                          </span>
+                        )}
+                        {detailEntries.map((entry, eIdx) => (
+                          <span key={eIdx} className="kv-chip">
+                            <strong>{entry.label}:</strong> {entry.value}
+                          </span>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                </li>
+              );
+            })}
+          </ul>
+        </section>
+      )}
     </div>
   );
 }
