@@ -6,6 +6,7 @@ from uuid import uuid4
 from fastapi.testclient import TestClient
 import pytest
 
+from backend.auth import AuthUser, create_access_token, seed_demo_users
 from backend.config import settings
 from backend.db import PostgresStore
 from backend.github_client import GitHubClient
@@ -70,12 +71,13 @@ def pg_store():
         pytest.skip("DATABASE_URL not configured")
     store = PostgresStore(settings.database_url)
     store.open()
+    seed_demo_users(store)
     created_ids: list[str] = []
 
     orig_create = store.create_case
 
-    def tracked_create(title: str, initial_message: str, case_id: str | None = None):
-        row = orig_create(title, initial_message, case_id=case_id)
+    def tracked_create(title: str, initial_message: str, case_id: str | None = None, owner_id: str | None = None):
+        row = orig_create(title, initial_message, case_id=case_id, owner_id=owner_id)
         created_ids.append(row["id"])
         return row
 
@@ -102,7 +104,15 @@ def _make_client(store: PostgresStore, fake_llm: FakeLLM) -> TestClient:
     app.dependency_overrides[get_store] = lambda: store
     app.dependency_overrides[get_workflow_service] = lambda: workflow
     app.dependency_overrides[get_resolution_service] = lambda: resolver
-    return TestClient(app)
+    token = create_access_token(
+        AuthUser(
+            id="user-requester-1",
+            username="requester1",
+            display_name="Asha Nair",
+            role="requester",
+        )
+    )
+    return TestClient(app, headers={"Authorization": f"Bearer {token}"})
 
 
 def test_calling_restriction_checked_against_docs_and_reclassified_on_new_facts(pg_store: PostgresStore) -> None:

@@ -9,6 +9,7 @@ from fastapi.testclient import TestClient
 import httpx
 import pytest
 
+from backend.auth import AuthUser, create_access_token, seed_demo_users
 from backend.config import settings
 from backend.db import PostgresStore
 from backend.github_client import GitHubClient
@@ -101,11 +102,12 @@ def pg_store():
         pytest.skip("DATABASE_URL not configured")
     store = PostgresStore(settings.database_url)
     store.open()
+    seed_demo_users(store)
     created_ids: list[str] = []
     orig_create = store.create_case
 
-    def tracked_create(title: str, initial_message: str, case_id: str | None = None):
-        row = orig_create(title, initial_message, case_id=case_id)
+    def tracked_create(title: str, initial_message: str, case_id: str | None = None, owner_id: str | None = None):
+        row = orig_create(title, initial_message, case_id=case_id, owner_id=owner_id)
         created_ids.append(row["id"])
         return row
 
@@ -224,7 +226,10 @@ def test_demo_wrong_first_patch_fails_recovers_and_opens_pr(pg_store: PostgresSt
     )
     outcome = resolver.investigate_and_resolve(case["id"], demo_wrong_first_patch=True, create_pr=True)
 
-    assert outcome.status == "resolved"
+    assert outcome.status == "resolved", (
+        f"verdict={outcome.verdict} patches={outcome.resolution_record.get('patches')} "
+        f"verify={outcome.resolution_record.get('verification_test_output')}"
+    )
     assert outcome.verdict == "confirmed_bug"
     assert outcome.resolution_record["retry_count"] == 1
     assert outcome.resolution_record["demo_wrong_first_patch"] is True
@@ -410,7 +415,15 @@ def test_new_message_on_classified_case_triggers_reclassification(pg_store: Post
     app.dependency_overrides[get_resolution_service] = lambda: resolver
 
     try:
-        client = TestClient(app)
+        token = create_access_token(
+            AuthUser(
+                id="user-requester-1",
+                username="requester1",
+                display_name="Asha Nair",
+                role="requester",
+            )
+        )
+        client = TestClient(app, headers={"Authorization": f"Bearer {token}"})
         r1 = client.post("/cases", json={"message": "Can we export monthly CSV?"})
         assert r1.status_code == 201
         cid = r1.json()["case_id"]

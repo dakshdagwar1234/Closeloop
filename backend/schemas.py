@@ -19,6 +19,12 @@ CaseStatus = Literal[
     "needs_info",
     "classified",
     "resolved",
+    "prd_draft",
+    "approved",
+    "in_progress",
+    "ready_for_confirmation",
+    "confirmed",
+    "reopened",
     "needs_human",
 ]
 
@@ -240,11 +246,168 @@ class AuditRecord(BaseModel):
     created_at: datetime
 
 
+class PRDRequirement(BaseModel):
+    id: str = Field(..., min_length=2, max_length=24)
+    text: str = Field(..., min_length=3, max_length=400)
+    source: str = Field(..., min_length=2, max_length=150)
+    priority: Literal["must", "should", "could"] = "must"
+    status: Literal["agreed", "proposed"] = "proposed"
+
+
+class PRDAlternative(BaseModel):
+    option: str = Field(..., min_length=2, max_length=250)
+    pros: str = Field(..., min_length=2, max_length=250)
+    cons: str = Field(..., min_length=2, max_length=250)
+
+
+class PRDDocument(BaseModel):
+    problem: str = Field(default="TBD", max_length=500)
+    users: str = Field(default="TBD", max_length=300)
+    current_process: str = Field(default="TBD", max_length=400)
+    baseline: str = Field(default="TBD", max_length=300)
+    scope: list[str] = Field(default_factory=lambda: ["TBD"])
+    out_of_scope: list[str] = Field(default_factory=list)
+    requirements: list[PRDRequirement] = Field(default_factory=list)
+    edge_cases: list[str] = Field(default_factory=lambda: ["TBD"])
+    open_questions: list[str] = Field(default_factory=list)
+    acceptance_criteria: list[str] = Field(default_factory=lambda: ["TBD"])
+    metrics: list[str] = Field(default_factory=lambda: ["TBD"])
+
+
+class PRDDraftLLMOutput(BaseModel):
+    """Validated LLM output for PRD discovery and versioned drafting."""
+
+    discovery_questions: list[str] = Field(default_factory=list, max_length=4)
+    existing_capabilities: list[str] = Field(default_factory=list, max_length=6)
+    alternatives: list[PRDAlternative] = Field(default_factory=list, max_length=4)
+    prd: PRDDocument
+
+
+class ConflictOption(BaseModel):
+    option: str = Field(..., min_length=2, max_length=250)
+    impact: str = Field(..., min_length=2, max_length=250)
+
+
+class ConflictDetectionLLMOutput(BaseModel):
+    """Validated LLM output checking if stakeholder feedback contradicts existing positions."""
+
+    has_conflict: bool
+    topic: str = Field(..., min_length=2, max_length=160)
+    existing_author_name: Optional[str] = Field(default=None, max_length=120)
+    existing_position_text: Optional[str] = Field(default=None, max_length=400)
+    proposed_options: list[ConflictOption] = Field(default_factory=list, max_length=4)
+
+
+class PRDDiscoverRequest(BaseModel):
+    additional_context: Optional[str] = Field(default=None, max_length=2000)
+
+
+class StakeholderFeedbackRequest(BaseModel):
+    statement: str = Field(..., min_length=3, max_length=2000)
+    topic: Optional[str] = Field(default=None, max_length=120)
+
+
+class ConflictResolveRequest(BaseModel):
+    chosen_option: str = Field(..., min_length=2, max_length=250)
+    decision: str = Field(..., min_length=3, max_length=500)
+    reason: str = Field(..., min_length=3, max_length=500)
+
+
+class PRDApproveRequest(BaseModel):
+    version: int = Field(..., ge=1)
+    notes: Optional[str] = Field(default=None, max_length=400)
+
+
+class TicketUpdateRequest(BaseModel):
+    status: Optional[Literal["todo", "in_progress", "blocked", "done"]] = None
+    blocker_reason: Optional[str] = Field(default=None, max_length=400)
+    assigned_to: Optional[str] = Field(default=None, max_length=80)
+
+
+class ConfirmCaseRequest(BaseModel):
+    notes: Optional[str] = Field(default=None, max_length=500)
+
+
+class ReopenCaseRequest(BaseModel):
+    reason: str = Field(..., min_length=3, max_length=600)
+
+
+class PRDVersionRecord(BaseModel):
+    id: int
+    case_id: str
+    version_number: int
+    status: str
+    content: dict
+    diff_from_previous: dict
+    discovery_questions: list[str]
+    existing_capabilities: list[str]
+    alternatives: list[dict]
+    created_by: Optional[str] = None
+    model_used: Optional[str] = None
+    created_at: datetime
+
+
+class PRDConflictRecord(BaseModel):
+    id: int
+    case_id: str
+    prd_version_id: Optional[int] = None
+    topic: str
+    position_a_author_id: Optional[str] = None
+    position_a_author_name: str
+    position_a_text: str
+    position_b_author_id: Optional[str] = None
+    position_b_author_name: str
+    position_b_text: str
+    proposed_options: list[dict]
+    status: str
+    chosen_option: Optional[str] = None
+    decision: Optional[str] = None
+    decision_reason: Optional[str] = None
+    decided_by: Optional[str] = None
+    created_at: datetime
+    resolved_at: Optional[datetime] = None
+
+
+class PRDApprovalRecord(BaseModel):
+    id: int
+    case_id: str
+    prd_version_id: int
+    version_number: int
+    approved_by: str
+    notes: Optional[str] = None
+    created_at: datetime
+
+
+class TicketRecord(BaseModel):
+    id: str
+    case_id: str
+    prd_version_id: int
+    title: str
+    description: str
+    requirement_ids: list[str]
+    status: str
+    blocker_reason: Optional[str] = None
+    assigned_to: Optional[str] = None
+    created_at: datetime
+    updated_at: datetime
+
+
+class NotificationRecord(BaseModel):
+    id: int
+    recipient_id: str
+    case_id: str
+    notification_type: str
+    message: str
+    read: bool
+    created_at: datetime
+
+
 class CaseResponse(BaseModel):
     """API response for POST /cases, POST /cases/{id}/messages, and GET /cases/{id}."""
 
     case_id: str
     thread_id: str
+    owner_id: Optional[str] = None
     title: str
     status: CaseStatus
     turn_count: int
@@ -256,6 +419,10 @@ class CaseResponse(BaseModel):
     current_classification: Optional[ClassificationRecord] = None
     duplicate_check: Optional[DuplicateCheckRecord] = None
     resolution: Optional[ResolutionRecord] = None
+    prd_versions: list[PRDVersionRecord] = Field(default_factory=list)
+    conflicts: list[PRDConflictRecord] = Field(default_factory=list)
+    approvals: list[PRDApprovalRecord] = Field(default_factory=list)
+    tickets: list[TicketRecord] = Field(default_factory=list)
     classification_history: list[ClassificationRecord] = Field(default_factory=list)
     messages: list[MessageRecord] = Field(default_factory=list)
     audit_log: list[AuditRecord] = Field(default_factory=list)

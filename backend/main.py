@@ -5,22 +5,48 @@ from typing import Any, Optional
 
 from fastapi import Depends, FastAPI, HTTPException
 
+from backend.auth import (
+    AuthUser,
+    LoginRequest,
+    TokenResponse,
+    assert_case_message_access,
+    assert_case_view_access,
+    authenticate_user,
+    create_access_token,
+    get_authenticated_user,
+    require_roles,
+    seed_demo_users,
+)
 from backend.config import settings
 from backend.db import PostgresStore
+from backend.followup import ApprovalAndFollowupService
 from backend.github_client import GitHubClient
 from backend.graph import IntakeWorkflowService, MAX_TURNS
 from backend.llm import GroqClient
+from backend.prd import PRDService
 from backend.resolver import ResolutionService
 from backend.schemas import (
     AddMessageRequest,
     AuditRecord,
     CaseResponse,
     ClassificationRecord,
+    ConfirmCaseRequest,
+    ConflictResolveRequest,
     CreateCaseRequest,
     DuplicateCheckRecord,
     FactRecord,
     MessageRecord,
+    NotificationRecord,
+    PRDApprovalRecord,
+    PRDApproveRequest,
+    PRDConflictRecord,
+    PRDDiscoverRequest,
+    PRDVersionRecord,
+    ReopenCaseRequest,
     ResolutionRecord,
+    StakeholderFeedbackRequest,
+    TicketRecord,
+    TicketUpdateRequest,
 )
 
 
@@ -31,11 +57,12 @@ _github_client: Optional[GitHubClient] = None
 
 @asynccontextmanager
 async def lifespan(_: FastAPI):
-    """Initialize Postgres schema/pool, Groq client, and GitHub client on startup."""
+    """Initialize Postgres schema/pool, demo users, Groq client, and GitHub client on startup."""
     global _store, _llm_client, _github_client
     if settings.database_url:
         _store = PostgresStore(settings.database_url)
         _store.open()
+        seed_demo_users(_store)
     _llm_client = GroqClient()
     _github_client = GitHubClient()
     try:
@@ -61,13 +88,14 @@ app = FastAPI(
 
 
 def get_store() -> PostgresStore:
-    """Return the configured PostgresStore."""
+    """Return the configured PostgresStore with seeded demo users."""
     global _store
     if _store is None:
         if not settings.database_url:
             raise HTTPException(status_code=503, detail="DATABASE_URL is not configured")
         _store = PostgresStore(settings.database_url)
         _store.open()
+        seed_demo_users(_store)
     return _store
 
 
@@ -91,7 +119,6 @@ def get_workflow_service(
     store: PostgresStore = Depends(get_store),
     llm: GroqClient = Depends(get_llm_client),
 ) -> IntakeWorkflowService:
-    """Build IntakeWorkflowService for request handling."""
     return IntakeWorkflowService(store=store, llm=llm)
 
 
@@ -100,8 +127,20 @@ def get_resolution_service(
     llm: GroqClient = Depends(get_llm_client),
     github: GitHubClient = Depends(get_github_client),
 ) -> ResolutionService:
-    """Build ResolutionService for Step 3 bug investigation and PR creation."""
     return ResolutionService(store=store, llm=llm, github_client=github)
+
+
+def get_prd_service(
+    store: PostgresStore = Depends(get_store),
+    llm: GroqClient = Depends(get_llm_client),
+) -> PRDService:
+    return PRDService(store=store, llm=llm)
+
+
+def get_followup_service(
+    store: PostgresStore = Depends(get_store),
+) -> ApprovalAndFollowupService:
+    return ApprovalAndFollowupService(store=store)
 
 
 def _derive_initial_title(message: str, explicit_title: Optional[str]) -> str:
@@ -134,6 +173,10 @@ def _build_case_response(
     facts = store.get_facts(case_id)
     classifications = store.get_classifications(case_id)
     resolutions = store.get_resolutions(case_id)
+    prd_versions = store.get_prd_versions(case_id)
+    conflicts = store.get_conflicts(case_id)
+    approvals = store.get_approvals(case_id)
+    tickets = store.get_tickets_for_case(case_id)
     audit_log = store.get_audit_log(case_id)
 
     state = checkpoint_state
@@ -164,6 +207,7 @@ def _build_case_response(
     return CaseResponse(
         case_id=case["id"],
         thread_id=case["thread_id"],
+        owner_id=case.get("owner_id"),
         title=case["title"],
         status=case["status"],
         turn_count=case["turn_count"],
@@ -175,6 +219,10 @@ def _build_case_response(
         current_classification=current_cls,
         duplicate_check=dup_record,
         resolution=latest_res,
+        prd_versions=[PRDVersionRecord(**p) for p in prd_versions],
+        conflicts=[PRDConflictRecord(**c) for c in conflicts],
+        approvals=[PRDApprovalRecord(**a) for a in approvals],
+        tickets=[TicketRecord(**t) for t in tickets],
         classification_history=cls_records,
         messages=[MessageRecord(**m) for m in messages],
         audit_log=[AuditRecord(**a) for a in audit_log],
@@ -193,21 +241,57 @@ def health() -> dict[str, str]:
     }
 
 
+@app.post("/auth/login", response_model=TokenResponse)
+def login(
+    payload: LoginRequest,
+    store: PostgresStore = Depends(get_store),
+) -> TokenResponse:
+    """Authenticate a seeded user and return a signed JWT; role comes strictly from DB."""
+    seed_demo_users(store)
+    user = authenticate_user(store, payload.username, payload.password)
+    if user is None:
+        raise HTTPException(status_code=401, detail="Invalid username or password")
+    token = create_access_token(user)
+    return TokenResponse(access_token=token, user=user)
+
+
+@app.get("/auth/me", response_model=AuthUser)
+def auth_me(user: AuthUser = Depends(get_authenticated_user)) -> AuthUser:
+    """Return the authenticated user's profile and role."""
+    return user
+
+
+@app.get("/cases")
+def list_cases(
+    user: AuthUser = Depends(get_authenticated_user),
+    store: PostgresStore = Depends(get_store),
+) -> list[dict[str, Any]]:
+    """List cases visible to the current user (requesters see only their own cases)."""
+    owner_filter = user.id if user.role == "requester" else None
+    return store.list_cases(owner_id=owner_filter)
+
+
 @app.post("/cases", response_model=CaseResponse, status_code=201)
 def create_case(
     payload: CreateCaseRequest,
+    user: AuthUser = Depends(get_authenticated_user),
     store: PostgresStore = Depends(get_store),
     workflow: IntakeWorkflowService = Depends(get_workflow_service),
     resolver: ResolutionService = Depends(get_resolution_service),
 ) -> CaseResponse:
-    """Create a new complaint case, run intake/classification, and investigate when warranted."""
+    """Create a new complaint case owned by the authenticated user and run intake."""
     title = _derive_initial_title(payload.message, payload.title)
-    case = store.create_case(title=title, initial_message=payload.message)
+    case = store.create_case(title=title, initial_message=payload.message, owner_id=user.id)
     store.record_audit_event(
         case["id"],
         event_type="case_created",
-        actor="user",
-        details={"title": title, "demo_wrong_first_patch": payload.demo_wrong_first_patch},
+        actor=user.username,
+        details={
+            "title": title,
+            "owner_id": user.id,
+            "role": user.role,
+            "demo_wrong_first_patch": payload.demo_wrong_first_patch,
+        },
     )
     final_state = workflow.run_turn(case["id"], payload.message, title=title)
     if _should_run_investigation(final_state):
@@ -222,6 +306,7 @@ def create_case(
 def add_case_message(
     case_id: str,
     payload: AddMessageRequest,
+    user: AuthUser = Depends(get_authenticated_user),
     store: PostgresStore = Depends(get_store),
     workflow: IntakeWorkflowService = Depends(get_workflow_service),
     resolver: ResolutionService = Depends(get_resolution_service),
@@ -230,6 +315,8 @@ def add_case_message(
     case = store.get_case(case_id)
     if case is None:
         raise HTTPException(status_code=404, detail=f"Case {case_id} not found")
+    assert_case_message_access(case, user)
+
     if case["turn_count"] >= MAX_TURNS:
         raise HTTPException(
             status_code=409,
@@ -248,8 +335,205 @@ def add_case_message(
 @app.get("/cases/{case_id}", response_model=CaseResponse)
 def get_case(
     case_id: str,
+    user: AuthUser = Depends(get_authenticated_user),
     store: PostgresStore = Depends(get_store),
     workflow: IntakeWorkflowService = Depends(get_workflow_service),
 ) -> CaseResponse:
-    """Fetch a case, its facts, messages, classification history, resolution, and audit log."""
+    """Fetch a case, enforcing ownership for requesters."""
+    case = store.get_case(case_id)
+    if case is None:
+        raise HTTPException(status_code=404, detail=f"Case {case_id} not found")
+    assert_case_view_access(case, user)
+    return _build_case_response(store, case_id, workflow=workflow)
+
+
+@app.post("/cases/{case_id}/prd", response_model=PRDVersionRecord)
+def discover_or_update_prd(
+    case_id: str,
+    payload: PRDDiscoverRequest = PRDDiscoverRequest(),
+    user: AuthUser = Depends(get_authenticated_user),
+    store: PostgresStore = Depends(get_store),
+    prd_service: PRDService = Depends(get_prd_service),
+) -> PRDVersionRecord:
+    """Run PRD discovery/drafting or create a new PRD version with diff."""
+    case = store.get_case(case_id)
+    if case is None:
+        raise HTTPException(status_code=404, detail=f"Case {case_id} not found")
+    assert_case_view_access(case, user)
+    row = prd_service.discover_or_update_prd(
+        case_id,
+        user,
+        additional_context=payload.additional_context,
+    )
+    return PRDVersionRecord(**row)
+
+
+@app.get("/cases/{case_id}/prd")
+def get_case_prd(
+    case_id: str,
+    user: AuthUser = Depends(get_authenticated_user),
+    store: PostgresStore = Depends(get_store),
+) -> dict[str, Any]:
+    """Fetch all PRD versions, conflicts, and approvals for a case."""
+    case = store.get_case(case_id)
+    if case is None:
+        raise HTTPException(status_code=404, detail=f"Case {case_id} not found")
+    assert_case_view_access(case, user)
+    return {
+        "case_id": case_id,
+        "versions": [PRDVersionRecord(**p) for p in store.get_prd_versions(case_id)],
+        "conflicts": [PRDConflictRecord(**c) for c in store.get_conflicts(case_id)],
+        "approvals": [PRDApprovalRecord(**a) for a in store.get_approvals(case_id)],
+    }
+
+
+@app.post("/cases/{case_id}/prd/feedback")
+def submit_stakeholder_feedback(
+    case_id: str,
+    payload: StakeholderFeedbackRequest,
+    user: AuthUser = Depends(require_roles("stakeholder", "admin")),
+    prd_service: PRDService = Depends(get_prd_service),
+) -> dict[str, Any]:
+    """Submit stakeholder input; records conflicts without overwriting when contradictions arise."""
+    res = prd_service.submit_stakeholder_feedback(
+        case_id,
+        user,
+        statement=payload.statement,
+        topic=payload.topic,
+    )
+    return {
+        "conflict_detected": res["conflict_detected"],
+        "conflict": PRDConflictRecord(**res["conflict"]) if res["conflict"] else None,
+        "prd_version": PRDVersionRecord(**res["prd_version"]),
+    }
+
+
+@app.post("/cases/{case_id}/prd/conflicts/{conflict_id}/resolve")
+def resolve_prd_conflict(
+    case_id: str,
+    conflict_id: int,
+    payload: ConflictResolveRequest,
+    user: AuthUser = Depends(require_roles("stakeholder", "admin")),
+    prd_service: PRDService = Depends(get_prd_service),
+) -> dict[str, Any]:
+    """Resolve an open stakeholder conflict with an explicit decision and reason."""
+    res = prd_service.resolve_conflict(
+        case_id,
+        conflict_id,
+        user,
+        chosen_option=payload.chosen_option,
+        decision=payload.decision,
+        reason=payload.reason,
+    )
+    return {
+        "conflict": PRDConflictRecord(**res["conflict"]),
+        "prd_version": PRDVersionRecord(**res["prd_version"]),
+    }
+
+
+@app.post("/cases/{case_id}/prd/approve")
+def approve_prd(
+    case_id: str,
+    payload: PRDApproveRequest,
+    user: AuthUser = Depends(require_roles("stakeholder")),
+    followup: ApprovalAndFollowupService = Depends(get_followup_service),
+) -> dict[str, Any]:
+    """Approve a specific PRD version (stakeholder only) and idempotently create linked tickets."""
+    res = followup.approve_prd(
+        case_id,
+        user,
+        version_number=payload.version,
+        notes=payload.notes,
+    )
+    return {
+        "approval": PRDApprovalRecord(**res["approval"]),
+        "tickets": [TicketRecord(**t) for t in res["tickets"]],
+        "idempotent_replay": res["idempotent_replay"],
+    }
+
+
+@app.get("/cases/{case_id}/tickets", response_model=list[TicketRecord])
+def list_case_tickets(
+    case_id: str,
+    user: AuthUser = Depends(get_authenticated_user),
+    store: PostgresStore = Depends(get_store),
+) -> list[TicketRecord]:
+    """Return implementation tickets for a case (enforcing requester ownership)."""
+    case = store.get_case(case_id)
+    if case is None:
+        raise HTTPException(status_code=404, detail=f"Case {case_id} not found")
+    assert_case_view_access(case, user)
+    return [TicketRecord(**t) for t in store.get_tickets_for_case(case_id)]
+
+
+@app.patch("/tickets/{ticket_id}", response_model=TicketRecord)
+def update_ticket(
+    ticket_id: str,
+    payload: TicketUpdateRequest,
+    user: AuthUser = Depends(require_roles("engineer", "admin")),
+    followup: ApprovalAndFollowupService = Depends(get_followup_service),
+) -> TicketRecord:
+    """Update ticket status or blocker details (engineer or admin only)."""
+    row = followup.update_ticket(
+        ticket_id,
+        user,
+        status=payload.status,
+        blocker_reason=payload.blocker_reason,
+        assigned_to=payload.assigned_to,
+    )
+    return TicketRecord(**row)
+
+
+@app.post("/follow-ups/run")
+def run_followups(
+    user: AuthUser = Depends(require_roles("engineer", "admin")),
+    followup: ApprovalAndFollowupService = Depends(get_followup_service),
+) -> dict[str, Any]:
+    """Scan active cases and emit reminders for pending approvals, missing info, and blockers."""
+    res = followup.run_followups(user)
+    return {
+        "cases_scanned": res["cases_scanned"],
+        "notifications_created": res["notifications_created"],
+        "notifications": [NotificationRecord(**n) for n in res["notifications"]],
+    }
+
+
+@app.get("/notifications", response_model=list[NotificationRecord])
+def list_notifications(
+    all_users: bool = False,
+    user: AuthUser = Depends(get_authenticated_user),
+    store: PostgresStore = Depends(get_store),
+) -> list[NotificationRecord]:
+    """List notifications for the authenticated user (admins may pass ?all_users=true)."""
+    if all_users and user.role != "admin":
+        raise HTTPException(status_code=403, detail="Only admins can view all users' notifications.")
+    recipient = None if (all_users and user.role == "admin") else user.id
+    return [NotificationRecord(**n) for n in store.get_notifications(recipient)]
+
+
+@app.post("/cases/{case_id}/confirm", response_model=CaseResponse)
+def confirm_case(
+    case_id: str,
+    payload: ConfirmCaseRequest = ConfirmCaseRequest(),
+    user: AuthUser = Depends(get_authenticated_user),
+    store: PostgresStore = Depends(get_store),
+    followup: ApprovalAndFollowupService = Depends(get_followup_service),
+    workflow: IntakeWorkflowService = Depends(get_workflow_service),
+) -> CaseResponse:
+    """Allow the owning requester to confirm resolution (used for both PRD and bug cases)."""
+    followup.confirm_case(case_id, user, notes=payload.notes)
+    return _build_case_response(store, case_id, workflow=workflow)
+
+
+@app.post("/cases/{case_id}/reopen", response_model=CaseResponse)
+def reopen_case(
+    case_id: str,
+    payload: ReopenCaseRequest,
+    user: AuthUser = Depends(get_authenticated_user),
+    store: PostgresStore = Depends(get_store),
+    followup: ApprovalAndFollowupService = Depends(get_followup_service),
+    workflow: IntakeWorkflowService = Depends(get_workflow_service),
+) -> CaseResponse:
+    """Allow the owning requester to reopen a case with a reason (used for both PRD and bug cases)."""
+    followup.reopen_case(case_id, user, reason=payload.reason)
     return _build_case_response(store, case_id, workflow=workflow)

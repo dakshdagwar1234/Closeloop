@@ -1,0 +1,103 @@
+{
+  "run_at": "2026-12-13T06:33:03.733166+00:00",
+  "runs": {
+    "ai_productivity": {
+      "case_id": "b24eb9de-a844-4862-894b-7ee07fe97e79",
+      "category": "feature",
+      "status": "prd_draft",
+      "discovery_questions": [
+        "What specific AI function(s) are you envisioning for generating the wrap\u2011up notes (e.g., speech\u2011to\u2011text transcription, summarization, keyword extraction)?",
+        "Who will be the primary users of the auto\u2011generated notes (front\u2011line collections agents, supervisors, compliance team)?",
+        "Can you describe the current manual process for creating wrap\u2011up notes, including any tools or templates agents use?",
+        "What is the target metric for improvement (e.g., percentage reduction in note\u2011taking time, increase in notes completed per hour) or how will success be measured?"
+      ],
+      "existing_capabilities": [
+        "sandbox/main.py defines a collections dashboard and outbound calling service but does not include audio capture or transcription features.",
+        "sandbox/seed.py provides sample call attempt data, indicating that call metadata is stored and could be extended with audio references.",
+        "sandbox/docs/calling_compliance.md outlines outbound call compliance rules, which may affect when recordings can be captured."
+      ],
+      "alternatives": [
+        {
+          "cons": "Adds external service cost and latency; requires handling of audio storage and compliance with recording regulations.",
+          "pros": "Leverages proven transcription accuracy; fast to implement via API; provides raw transcript for audit.",
+          "option": "Integrate third\u2011party speech\u2011to\u2011text API to transcribe call audio and then run a summarization model to produce notes."
+        },
+        {
+          "cons": "Requires development of audio capture, storage, and model hosting; higher upfront engineering effort.",
+          "pros": "Keeps data within the platform; easier to control compliance and data residency; no per\u2011call API fees.",
+          "option": "Capture call audio within the existing calling service, store it securely, and run an in\u2011house lightweight summarization model on the server."
+        },
+        {
+          "cons": "Does not fully automate note creation; still relies on manual input; lower productivity gain compared to full transcription.",
+          "pros": "Minimal AI development; reduces typing effort without needing audio; lower compliance risk.",
+          "option": "Provide a UI template that pre\u2011populates note fields based on call metadata (e.g., call duration, outcome) and lets agents fill in only free\u2011form sections."
+        }
+      ],
+      "prd_v1": {
+        "scope": [
+          "Capture call audio for eligible calls.",
+          "Transcribe audio using speech\u2011to\u2011text.",
+          "Generate a concise summary/note via AI.",
+          "Present editable auto\u2011generated note to the agent before final save."
+        ],
+        "users": "Collections agents (primary), team supervisors (secondary).",
+        "metrics": [
+          "TBD"
+        ],
+        "problem": "Collections agents spend manual time typing call wrap\u2011up notes after each borrower interaction, slowing follow\u2011up actions.",
+        "baseline": "TBD",
+        "edge_cases": [
+          "TBD"
+        ],
+        "out_of_scope": [
+          "Full call recording compliance enforcement beyond existing policies.",
+          "Integration with external CRM systems.",
+          "Real\u2011time transcription during the call."
+        ],
+        "requirements": [
+          {
+            "id": "REQ-1",
+            "text": "The system shall capture and securely store audio for each outbound collection call within allowed calling windows.",
+            "source": "requester",
+            "status": "proposed",
+            "priority": "must"
+          },
+          {
+            "id": "REQ-2",
+            "text": "The system shall transcribe stored audio using a speech\u2011to\u2011text service with an accuracy of at least 85% on typical collection call audio.",
+            "source": "requester",
+            "status": "proposed",
+            "priority": "should"
+          },
+          {
+            "id": "REQ-3",
+            "text": "The system shall generate a summary note of no more than 150 words from the transcript.",
+            "source": "requester",
+            "status": "proposed",
+            "priority": "should"
+          }
+        ],
+        "open_questions": [],
+        "current_process": "Agents listen to call recordings or recall conversation details, then manually type notes into the system using a free\u2011form text field.",
+        "acceptance_criteria": [
+          "TBD"
+        ]
+      },
+      "stats": {
+        "llm_calls": 5,
+        "models_used": [
+          "openai/gpt-oss-120b"
+        ],
+        "prompt_tokens": 4712,
+        "completion_tokens": 1994,
+        "total_tokens": 6706,
+        "latency_ms": 8109.0
+      }
+    },
+    "two_stakeholder_conflict": {
+      "stopped_on_limit": true,
+      "status_code": 503,
+      "detail": "{\"detail\":\"PRD generation failed after retries: All Groq models failed after retries and repair attempts (openai/gpt-oss-120b, openai/gpt-oss-20b).\"}"
+    }
+  }
+}

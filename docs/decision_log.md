@@ -105,3 +105,32 @@
 - **Choice:** Increase `read_code` `max_chars` to `5500` with accurate truncated `end_line` reporting, read contiguous slices of `sandbox/main.py` during investigation, and strip accidental `N: ` line-number prefixes when matching `old_text` in `ResolutionService`.
 - **Alternatives Rejected:** Returning truncated snippets with misleading `end_line` bounds or using fuzzy diffing.
 - **Why:** Initial Step 3 eval runs showed `3500`-char truncation hid the SQL query in `sandbox/main.py` (`old_text not found verbatim`). Accurate `end_line` tracking and contiguous reads fixed `step3-wrong-collections` (`PR #1`, both hidden tests passing), while fallback `openai/gpt-oss-20b` under `429` daily limits still escalated on exact `old_text` matching in `step3-demo-failure-flag`—highlighting multi-line edit matching on smaller fallback models as a remaining limitation.
+
+---
+
+## Step 4: Product Requirements, Approvals, Ownership & Follow-Ups
+
+### 20. HS256 JWT Auth + Bcrypt Seeded Demo Users (Zero Extra Dependencies)
+- **Choice:** Implement `backend/auth.py` using `bcrypt==5.0.0` for password hashing and standard-library `hmac`/`hashlib`/`base64` for RFC 7519 HS256 JWT tokens, seeding 6 demo users (`requester1`, `requester2`, `stakeholder1`, `stakeholder2`, `engineer1`, `admin1`) idempotently into a Postgres `users` table.
+- **Alternatives Rejected:** Installing additional JWT libraries (`pyjwt`/`python-jose`) or allowing a `role` field in login/register payloads.
+- **Why:** Reusing `bcrypt` + stdlib HMAC avoids dependency conflicts while keeping auth self-contained, and `LoginRequest` (`extra="forbid"`) guarantees users cannot choose or escalate their own role.
+
+### 21. Strict Endpoint RBAC & Requester Case Ownership
+- **Choice:** Store `cases.owner_id` on `POST /cases`, restrict `requester` views/messages/PRD triggers/confirm/reopen to `owner_id == user.id`, restrict `POST /cases/{id}/prd/approve` strictly to `stakeholder`, restrict `POST /cases/{id}/prd/feedback` and conflict resolution to `stakeholder`/`admin`, and restrict `PATCH /tickets/{id}` and `POST /follow-ups/run` to `engineer`/`admin`.
+- **Alternatives Rejected:** Treating all authenticated users as global case readers or allowing admins/engineers to self-approve PRDs.
+- **Why:** Enforces strict separation of duties across requesters, stakeholders, and engineers on every endpoint without modifying Step 2 intake or Step 3 resolution behavior.
+
+### 22. PRD Versioning with Deterministic Diff & Agreed-Requirement Preservation
+- **Choice:** Store immutable snapshots in `prd_versions` (`version_number`, `content`, `diff_from_previous`), compute structured diffs deterministically in `compute_prd_diff`, and enforce `_preserve_agreed_requirements` in Python so `agreed` requirements and `TBD` placeholders cannot be overwritten or hallucinated away across versions.
+- **Alternatives Rejected:** In-place PRD updates or relying solely on LLM prompts to compute diffs and retain prior requirements.
+- **Why:** Deterministic diffing and agreement preservation guarantee auditability across iterations and prevent accidental loss of approved scope.
+
+### 23. Non-Overwriting Stakeholder Conflicts & Idempotent Requirement-Linked Tickets
+- **Choice:** Record contradicting stakeholder inputs in `prd_conflicts` (`position_a`, `position_b`, authors, `proposed_options`, `status='open'`), reject `POST /cases/{id}/prd/approve` with `409 Conflict` while any conflict is open, require an explicit `chosen_option`, `decision`, and `reason` to resolve, and generate tickets deterministically once per `(case_id, prd_version_id)` with every ticket linked to `requirement_ids`.
+- **Alternatives Rejected:** Overwriting earlier stakeholder statements on conflict or spending extra LLM calls for ticket breakdown.
+- **Why:** Preserving both sides prevents silent scope overrides, and deterministic ticket generation guarantees idempotency and 100% requirement traceability even under strict LLM rate limits.
+
+### 24. Shared Confirm/Reopen & Deterministic Follow-Up Scanner
+- **Choice:** Share `POST /cases/{id}/confirm` and `POST /cases/{id}/reopen` (requiring `reason`) across both PRD and bug cases, and implement `POST /follow-ups/run` as a deterministic scanner emitting `notifications` (`missing_info_reminder`, `pending_approval_reminder`, `blocker_alert`, `progress_update`) with full `audit_log` entries.
+- **Alternatives Rejected:** Separate confirm/reopen flows for bugs vs PRDs or LLM-driven follow-up polling.
+- **Why:** Unifying confirmation/reopening ensures consistent ownership auditing, and deterministic follow-up scanning incurs zero token cost.

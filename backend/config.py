@@ -23,6 +23,8 @@ class Settings(BaseSettings):
     database_url: str = ""
     github_token: str = ""
     github_repo: str = "dakshdagwar1234/Closeloop"
+    jwt_secret: str = "closeloop-dev-jwt-secret-change-in-production"
+    jwt_exp_minutes: int = 480
     test_timeout_seconds: int = 25
     sandbox_root: Path = REPO_ROOT / "sandbox"
 
