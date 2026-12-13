@@ -8,6 +8,7 @@
 - **Versioned PRD, Conflicts & Tickets:** For `feature` and `enhancement` requests, runs discovery, drafts versioned PRDs with structured diffs, records contradicting stakeholder positions without overwriting them, enforces stakeholder approval, creates requirement-linked engineering tickets idempotently, and tracks follow-ups through requester confirmation.
 
 **Live UI:** https://closeloop-kappa.vercel.app  
+**Demo video:** https://drive.google.com/file/d/14WlEatS4SoSk_St4VzcUBO0KY47ScSR5/view?usp=drive_link  
 **Verified Bug-Fix PR (#1):** https://github.com/dakshdagwar1234/Closeloop/pull/1
 
 > **Note:** When hosted on Render's free tier, the backend may take up to a minute to wake up on the first request.
