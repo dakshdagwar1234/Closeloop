@@ -148,3 +148,18 @@
 - **Choice:** Build a minimal React + TypeScript + Vite SPA in `frontend/` (`LoginPage`, `CasesPage`, `CaseDetailPage`) with `frontend/vercel.json` SPA rewrites, and add `CORSMiddleware`, env-sourced demo passwords (`DEMO_*_PASSWORD`), production `JWT_SECRET` length enforcement, startup sandbox seeding, DB-checked `/health`, and per-user `SlidingWindowRateLimiter` on all 5 LLM endpoints, configured via `render.yaml`.
 - **Alternatives Rejected:** Heavy UI component libraries, client-side password prefill, or unthrottled LLM routes.
 - **Why:** Keeps the bundle small (`~193 kB` JS), avoids leaking credentials in frontend artifacts, and protects Groq free-tier limits on Render.
+
+
+---
+
+## Step 5b & Documentation: UI Polish & Project Documentation
+
+### 27. UI Polish & Ownership-Aligned Controls (`frontend/` only)
+- **Choice:** Refined the React UI with a light theme (`frontend/src/styles.css`), shared status/category badge helpers (`frontend/src/badges.ts`), structured PRD diff/evidence cards, a vertical audit timeline (removing raw `JSON.stringify` dumps), hidden empty sections, cold-start wake-up notices, and aligned Confirm/Reopen button visibility strictly with `user.role === "requester" && isOwner` (matching `backend/auth.py`).
+- **Alternatives Rejected:** Leaving raw JSON audit/diff blocks or keeping `isOwner || isAdmin` on Confirm/Reopen (which produced `403` for `admin`).
+- **Why:** Improves readability without touching backend routes or behavior, and prevents non-owner admins from seeing Confirm/Reopen controls that the backend rejects.
+
+### 28. Consolidated Project Documentation (`README.md`, `docs/`)
+- **Choice:** Replaced the Step 1 stub `README.md` with live deployment links (`https://closeloop-kappa.vercel.app`, `PR #1`), role summaries, setup instructions, and demo steps; added `docs/architecture.md` (Mermaid diagram + workflow), `docs/evaluation.md` (recorded numbers from `evals/` with explicit sample sizes), and `docs/known_limitations.md` (documenting the incomplete live conflict eval, `openai/gpt-oss-20b` edit failures, Groq free-tier quota, lack of live browser UI tests, and `query_database` `allowed: false` auditing on SQL errors).
+- **Alternatives Rejected:** Leaving Step 1 stub docs or reporting unverified metrics/browser runs.
+- **Why:** Ensures all documentation matches verified repository artifacts and recorded eval outputs without exposing secrets or passwords.
