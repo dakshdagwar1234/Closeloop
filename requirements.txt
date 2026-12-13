@@ -11,3 +11,5 @@ langgraph==1.2.25
 langgraph-checkpoint-postgres==3.2.1
 psycopg[binary]==3.3.10
 psycopg-pool==3.3.4
+
+bcrypt==5.0.0
