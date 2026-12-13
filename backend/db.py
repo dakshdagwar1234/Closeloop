@@ -390,38 +390,68 @@ class PostgresStore:
         if not cleaned:
             return []
 
-        exclude_clause = "AND c.id <> %s" if exclude_case_id is not None else ""
-        params: list[Any] = [cleaned]
-        if exclude_case_id is not None:
-            params.append(exclude_case_id)
-        params.append(limit)
+        import re
 
-        with self.connection() as conn:
-            rows = conn.execute(
-                f"""
-                WITH q AS (
-                    SELECT plainto_tsquery('english', %s) AS tsq
-                )
-                SELECT
-                    c.id AS case_id,
-                    c.title,
-                    c.status,
-                    c.current_category,
-                    c.current_confidence,
-                    left(c.search_text, 240) AS snippet,
-                    ts_rank(
-                        to_tsvector('english', coalesce(c.title, '') || ' ' || coalesce(c.search_text, '')),
-                        q.tsq
-                    ) AS rank
-                FROM cases c, q
-                WHERE to_tsvector('english', coalesce(c.title, '') || ' ' || coalesce(c.search_text, '')) @@ q.tsq
-                  {exclude_clause}
-                ORDER BY rank DESC, c.created_at DESC
-                LIMIT %s
-                """,
-                params,
-            ).fetchall()
-        return [dict(r) for r in rows]
+        stopwords = {
+            "the", "and", "for", "with", "that", "this", "from", "are", "was",
+            "were", "have", "has", "not", "but", "when", "what", "why", "how",
+            "can", "you", "our", "all", "into", "about", "being", "their",
+            "they", "them", "getting", "still", "just", "there", "also",
+        }
+        tokens = [
+            t
+            for t in re.findall(r"[a-z0-9]+", cleaned.lower())
+            if len(t) >= 3 and t not in stopwords
+        ][:8]
+        or_query = " | ".join(dict.fromkeys(tokens)) if tokens else ""
+
+        exclude_clause = "AND c.id <> %s" if exclude_case_id is not None else ""
+        seen: dict[str, dict[str, Any]] = {}
+
+        def _run_fts(tsq_fn: str, tsq_arg: str, row_limit: int) -> list[dict[str, Any]]:
+            params: list[Any] = [tsq_arg]
+            if exclude_case_id is not None:
+                params.append(exclude_case_id)
+            params.append(row_limit)
+            with self.connection() as conn:
+                rows = conn.execute(
+                    f"""
+                    WITH q AS (
+                        SELECT {tsq_fn}('english', %s) AS tsq
+                    )
+                    SELECT
+                        c.id AS case_id,
+                        c.title,
+                        c.status,
+                        c.current_category,
+                        c.current_confidence,
+                        left(c.search_text, 240) AS snippet,
+                        ts_rank_cd(
+                            to_tsvector('english', coalesce(c.title, '') || ' ' || coalesce(c.search_text, '')),
+                            q.tsq
+                        ) AS rank
+                    FROM cases c, q
+                    WHERE to_tsvector('english', coalesce(c.title, '') || ' ' || coalesce(c.search_text, '')) @@ q.tsq
+                      {exclude_clause}
+                    ORDER BY rank DESC, c.created_at DESC
+                    LIMIT %s
+                    """,
+                    params,
+                ).fetchall()
+            return [dict(r) for r in rows]
+
+        # Prefer strict AND matches first; supplement with OR keyword matches for recall.
+        for row in _run_fts("plainto_tsquery", cleaned, limit):
+            seen[row["case_id"]] = row
+
+        if len(seen) < limit and or_query:
+            for row in _run_fts("to_tsquery", or_query, limit * 2):
+                if row["case_id"] not in seen:
+                    seen[row["case_id"]] = row
+                    if len(seen) >= limit:
+                        break
+
+        return list(seen.values())[:limit]
 
     def delete_case(self, case_id: str) -> None:
         """Delete a case (useful for test cleanup)."""

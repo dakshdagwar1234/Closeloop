@@ -17,6 +17,7 @@ from backend.llm import GroqClient
 EVAL_DIR = Path(__file__).resolve().parent
 DEFAULT_CASES_PATH = EVAL_DIR / "cases.json"
 DEFAULT_RESULTS_PATH = EVAL_DIR / "results.json"
+CATEGORIES = ["bug", "enhancement", "feature", "config_or_operational", "duplicate"]
 
 
 def _normalize_q(text: str) -> str:
@@ -41,34 +42,66 @@ def _count_repeated_questions(
     return repeats
 
 
-def _seed_reference_cases(store: PostgresStore, seed_cases: list[dict[str, Any]]) -> list[str]:
+def cleanup_eval_data(store: PostgresStore, seed_case_ids: list[str] | None = None) -> None:
+    """Remove only eval-created and eval-reference rows; never delete non-eval user data."""
+    explicit_ids = list(seed_case_ids or [])
+    with store.connection() as conn:
+        for table in ("checkpoint_writes", "checkpoint_blobs", "checkpoints"):
+            conn.execute(
+                f"""
+                DELETE FROM {table}
+                WHERE thread_id LIKE 'evalrun-%%'
+                   OR thread_id LIKE 'eval-ref-%%'
+                   OR thread_id LIKE 'eval-holdout-ref-%%'
+                   OR thread_id = ANY(%s)
+                """,
+                (explicit_ids,),
+            )
+        conn.execute(
+            """
+            DELETE FROM cases
+            WHERE id LIKE 'evalrun-%%'
+               OR id LIKE 'eval-ref-%%'
+               OR id LIKE 'eval-holdout-ref-%%'
+               OR id = ANY(%s)
+            """,
+            (explicit_ids,),
+        )
+
+
+def _seed_reference_cases(
+    store: PostgresStore,
+    seed_catalog: dict[str, dict[str, Any]],
+    reference_ids: list[str],
+) -> list[str]:
     seeded_ids: list[str] = []
-    for item in seed_cases:
-        existing = store.get_case(item["id"])
-        if existing is None:
-            store.create_case(
-                title=item["title"],
-                initial_message=item["initial_message"],
-                case_id=item["id"],
-            )
-            store.update_case(
-                item["id"],
-                status="classified",
-                turn_count=1,
-                current_category=item["category"],
-                current_confidence=item["confidence"],
-            )
-            store.record_classification(
-                item["id"],
-                category=item["category"],
-                confidence=item["confidence"],
-                evidence=[item["initial_message"]],
-                what_would_change="If reversed payments were already excluded, this would not be a bug.",
-                reasoning="Seeded reference case for duplicate detection.",
-                duplicate_of_case_id=None,
-                model_used="seed",
-                turn_number=1,
-            )
+    for ref_id in reference_ids:
+        item = seed_catalog.get(ref_id)
+        if item is None:
+            raise KeyError(f"Declared reference_case '{ref_id}' not found in seed_cases")
+        store.create_case(
+            title=item["title"],
+            initial_message=item["initial_message"],
+            case_id=item["id"],
+        )
+        store.update_case(
+            item["id"],
+            status="classified",
+            turn_count=1,
+            current_category=item["category"],
+            current_confidence=item["confidence"],
+        )
+        store.record_classification(
+            item["id"],
+            category=item["category"],
+            confidence=item["confidence"],
+            evidence=[item["initial_message"]],
+            what_would_change="N/A (seeded reference case)",
+            reasoning="Seeded reference case for duplicate detection.",
+            duplicate_of_case_id=None,
+            model_used="seed",
+            turn_number=1,
+        )
         seeded_ids.append(item["id"])
     return seeded_ids
 
@@ -85,30 +118,26 @@ def _save_progress(results_path: Path, payload: dict[str, Any]) -> None:
     results_path.write_text(json.dumps(payload, indent=2), encoding="utf-8")
 
 
-def _cleanup_eval_cases(store: PostgresStore, case_ids: list[str]) -> None:
-    with store.connection() as conn:
-        for cid in case_ids:
-            conn.execute("DELETE FROM checkpoint_writes WHERE thread_id = %s", (cid,))
-            conn.execute("DELETE FROM checkpoint_blobs WHERE thread_id = %s", (cid,))
-            conn.execute("DELETE FROM checkpoints WHERE thread_id = %s", (cid,))
-            conn.execute("DELETE FROM cases WHERE id = %s", (cid,))
-
-
 def run_single_case(
     store: PostgresStore,
     workflow: IntakeWorkflowService,
     case_spec: dict[str, Any],
+    *,
+    seed_catalog: dict[str, dict[str, Any]],
 ) -> dict[str, Any]:
-    eval_case_id = f"evalrun-{case_spec['id']}"
-    _cleanup_eval_cases(store, [eval_case_id])
+    cleanup_eval_data(store, list(seed_catalog.keys()))
+    declared_refs = list(case_spec.get("reference_cases") or [])
+    if declared_refs:
+        _seed_reference_cases(store, seed_catalog, declared_refs)
 
+    eval_case_id = f"evalrun-{case_spec['id']}"
     title = case_spec["opening_message"][:90]
     store.create_case(title=title, initial_message=case_spec["opening_message"], case_id=eval_case_id)
     store.record_audit_event(
         eval_case_id,
         event_type="case_created",
         actor="eval_runner",
-        details={"eval_id": case_spec["id"]},
+        details={"eval_id": case_spec["id"], "reference_cases": declared_refs},
     )
 
     followups = list(case_spec.get("followups") or [])
@@ -152,6 +181,8 @@ def run_single_case(
     total_latency_ms = round(sum(float(e.get("latency_ms") or 0.0) for e in llm_events), 2)
     models_invoked = sorted({e["model_used"] for e in llm_events if e.get("model_used")})
 
+    dup_check = state.get("duplicate_check")
+
     return {
         "id": case_spec["id"],
         "name": case_spec["name"],
@@ -160,6 +191,7 @@ def run_single_case(
         "correct": predicted_category == case_spec["expected_category"],
         "status": case_row["status"] if case_row else "unknown",
         "confidence": current_cls["confidence"] if current_cls else None,
+        "duplicate_check": dup_check,
         "model_used": model_used,
         "models_invoked": models_invoked,
         "turns": case_row["turn_count"] if case_row else 0,
@@ -184,6 +216,29 @@ def run_single_case(
         "error": state.get("failure_reason"),
         "completed": (case_row["status"] != "needs_human") if case_row else False,
     }
+
+
+def _print_confusion_matrix(items: list[dict[str, Any]]) -> None:
+    pred_cols = list(CATEGORIES)
+    if any(r.get("predicted_category") not in CATEGORIES for r in items):
+        pred_cols.append("other/none")
+
+    matrix: dict[str, dict[str, int]] = {
+        exp: {pred: 0 for pred in pred_cols} for exp in CATEGORIES
+    }
+    for r in items:
+        exp = r["expected_category"]
+        pred = r.get("predicted_category")
+        col = pred if pred in CATEGORIES else "other/none"
+        if exp in matrix:
+            matrix[exp][col] += 1
+
+    print("\n--- Confusion Matrix (rows=expected, cols=predicted) ---")
+    header = f"{'expected / pred':<22} " + " ".join(f"{c[:10]:>10}" for c in pred_cols)
+    print(header)
+    for exp in CATEGORIES:
+        row_str = " ".join(f"{matrix[exp][col]:>10}" for col in pred_cols)
+        print(f"{exp:<22} {row_str}")
 
 
 def print_summary(results: dict[str, dict[str, Any]]) -> None:
@@ -241,6 +296,8 @@ def print_summary(results: dict[str, dict[str, Any]]) -> None:
             f"  {model}: calls={stats['calls']}, tokens={stats['tokens']}, avg_latency_ms={avg_lat:.1f}"
         )
 
+    _print_confusion_matrix(items)
+
     failed = [r for r in items if not r["correct"]]
     print(f"\n--- Failed Cases ({len(failed)}) ---")
     for f in failed:
@@ -249,6 +306,8 @@ def print_summary(results: dict[str, dict[str, Any]]) -> None:
             f"actual={f['predicted_category']} status={f['status']} "
             f"model={f['model_used']} conf={f['confidence']} turns={f['turns']}"
         )
+        if f.get("duplicate_check"):
+            print(f"    duplicate_check: {f['duplicate_check']}")
         if f.get("reasoning"):
             print(f"    reasoning: {f['reasoning']}")
         if f.get("error"):
@@ -276,7 +335,7 @@ def main() -> int:
         return 2
 
     dataset = json.loads(args.cases.read_text(encoding="utf-8"))
-    seed_cases = dataset.get("seed_cases", [])
+    seed_catalog = {item["id"]: item for item in dataset.get("seed_cases", [])}
     eval_cases = dataset["cases"]
 
     progress = (
@@ -298,7 +357,6 @@ def main() -> int:
             f"(available={llm.primary_model in models}), "
             f"fallback={llm.fallback_model} (available={llm.fallback_model in models})"
         )
-        _seed_reference_cases(store, seed_cases)
         workflow = IntakeWorkflowService(store=store, llm=llm)
 
         ran_count = 0
@@ -314,7 +372,12 @@ def main() -> int:
                 break
 
             print(f"[RUN]  {cid} ({case_spec['name']})...", flush=True)
-            res = run_single_case(store, workflow, case_spec)
+            res = run_single_case(
+                store,
+                workflow,
+                case_spec,
+                seed_catalog=seed_catalog,
+            )
             progress["results"][cid] = res
             _save_progress(args.results, progress)
             ran_count += 1
@@ -326,6 +389,7 @@ def main() -> int:
                 flush=True,
             )
 
+        cleanup_eval_data(store, list(seed_catalog.keys()))
         print_summary(progress["results"])
         return 0
     finally:

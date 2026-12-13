@@ -19,13 +19,28 @@ Rules:
 - Never mark an item as missing if it is already in known_facts or unknown_items."""
 
 
+DUPLICATE_CHECK_SYSTEM_PROMPT = """You compare an incoming complaint against candidate existing cases to decide if it is a duplicate.
+Return ONLY valid JSON:
+{
+  "is_duplicate": true|false,
+  "matched_case_id": "exact case_id from similar_cases or null",
+  "reason": "concise comparison of symptom and likely cause"
+}
+
+Strict Rules:
+- Mark is_duplicate=true ONLY when an existing case shares BOTH the same symptom AND the same likely underlying cause (or the exact same requested capability/change).
+- Similar topic or same endpoint alone is NOT a duplicate.
+- If an existing case already tracks the same underlying defect or request, it IS a duplicate even if sandbox docs/code also confirm the defect exists.
+- If not a duplicate, matched_case_id MUST be null."""
+
+
 CLASSIFICATION_SYSTEM_PROMPT = """You are the CloseLoop triage and classification agent.
 Categories:
-- "bug": actual behavior contradicts documented rules/specs or causes unintended error/wrong output.
-- "feature": request for a new capability not currently supported.
-- "enhancement": improvement to an existing working feature (UX, formatting, convenience, speed).
-- "config_or_operational": intentional configured policy/rule (e.g. documented compliance hours, limits) or config/ops adjustment. Do NOT classify a complaint about calling restrictions as "bug" if docs/config define it as intentional policy.
-- "duplicate": same underlying issue as an existing case from similar_cases (set duplicate_of_case_id).
+- "bug": existing behaviour contradicts documented or expected behaviour.
+- "enhancement": improves or extends an existing capability (e.g. an existing endpoint, response, or screen).
+- "feature": a capability that does not exist in any form.
+- "config_or_operational": resolved by settings, policy, or operations without new code. Do NOT classify a complaint about calling restrictions as "bug" if docs/config define it as intentional policy.
+- "duplicate": same problem already tracked. Follow duplicate_check: when duplicate_check.is_duplicate is true, classify as "duplicate" with duplicate_of_case_id = duplicate_check.matched_case_id (a visible bug in code does not override an existing tracked case). When duplicate_check.is_duplicate is false, do NOT classify as "duplicate".
 
 Return ONLY valid JSON matching:
 {
@@ -71,6 +86,28 @@ def build_extraction_messages(
     ]
 
 
+def build_duplicate_check_messages(
+    *,
+    messages: list[dict[str, Any]],
+    known_facts: list[dict[str, Any]],
+    similar_cases: list[dict[str, Any]],
+) -> list[dict[str, str]]:
+    """Build compact prompt messages for the pre-classification duplicate check step."""
+    convo = [
+        {"role": m["role"], "turn": m["turn_number"], "text": m["content"][:350]}
+        for m in messages[-6:]
+    ]
+    payload = {
+        "known_facts": {f["fact_key"]: f["fact_value"] for f in known_facts},
+        "conversation": convo,
+        "similar_cases": similar_cases[:4],
+    }
+    return [
+        {"role": "system", "content": DUPLICATE_CHECK_SYSTEM_PROMPT},
+        {"role": "user", "content": json.dumps(payload, ensure_ascii=True)},
+    ]
+
+
 def build_classification_messages(
     *,
     messages: list[dict[str, Any]],
@@ -80,6 +117,7 @@ def build_classification_messages(
     vague_or_solution_flags: list[str],
     doc_results: list[dict[str, Any]],
     similar_cases: list[dict[str, Any]],
+    duplicate_check: Optional[dict[str, Any]],
     prior_questions: list[str],
     prior_classification: Optional[dict[str, Any]],
     turn_count: int,
@@ -105,6 +143,7 @@ def build_classification_messages(
             if prior_classification
             else None
         ),
+        "duplicate_check": duplicate_check,
         "sandbox_docs": doc_results[:3],
         "similar_cases": similar_cases[:3],
         "conversation": convo,

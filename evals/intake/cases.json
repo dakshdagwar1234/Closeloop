@@ -49,6 +49,9 @@
       "id": "eval-05",
       "name": "scenario_duplicate_reversed_payments",
       "expected_category": "duplicate",
+      "reference_cases": [
+        "eval-ref-reversed-payments"
+      ],
       "opening_message": "Customers whose payments were reversed are still showing up in the collections dashboard daily total on GET /dashboard/collections.",
       "followups": [
         "Yes, reversed transactions are inflating the daily total instead of being excluded."
@@ -141,6 +144,9 @@
       "id": "eval-15",
       "name": "duplicate_reversed_payment_chargeback",
       "expected_category": "duplicate",
+      "reference_cases": [
+        "eval-ref-reversed-payments"
+      ],
       "opening_message": "Aarav's daily total on the collections dashboard includes a reversed payment that wasn't actually retained.",
       "followups": [
         "Yes, it is the same GET /dashboard/collections issue where reversed payments are added into total_collected."

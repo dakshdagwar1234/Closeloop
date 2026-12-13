@@ -15,6 +15,7 @@ from backend.schemas import (
     CaseResponse,
     ClassificationRecord,
     CreateCaseRequest,
+    DuplicateCheckRecord,
     FactRecord,
     MessageRecord,
 )
@@ -121,6 +122,9 @@ def _build_case_response(
         or (assistant_msgs[-1]["content"] if assistant_msgs else None)
     )
 
+    dup_raw = state.get("duplicate_check")
+    dup_record = DuplicateCheckRecord(**dup_raw) if isinstance(dup_raw, dict) else None
+
     return CaseResponse(
         case_id=case["id"],
         thread_id=case["thread_id"],
@@ -133,6 +137,7 @@ def _build_case_response(
         known_facts=known_facts,
         unknown_items=unknown_items,
         current_classification=current_cls,
+        duplicate_check=dup_record,
         classification_history=cls_records,
         messages=[MessageRecord(**m) for m in messages],
         audit_log=[AuditRecord(**a) for a in audit_log],

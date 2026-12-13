@@ -6,8 +6,16 @@ from langgraph.graph import END, START, StateGraph
 
 from backend.db import PostgresStore
 from backend.llm import LLMCallAttempt, LLMCallFailedError, LLMResult
-from backend.prompts import build_classification_messages, build_extraction_messages
-from backend.schemas import ClassificationDecisionOutput, IntakeExtractionOutput
+from backend.prompts import (
+    build_classification_messages,
+    build_duplicate_check_messages,
+    build_extraction_messages,
+)
+from backend.schemas import (
+    ClassificationDecisionOutput,
+    DuplicateCheckOutput,
+    IntakeExtractionOutput,
+)
 from backend.tools import find_similar_cases, search_docs
 
 
@@ -40,6 +48,7 @@ class IntakeGraphState(TypedDict, total=False):
     similar_case_query: str
     doc_results: list[dict[str, Any]]
     similar_cases: list[dict[str, Any]]
+    duplicate_check: Optional[dict[str, Any]]
     prior_questions: list[str]
     questions: list[str]
     assistant_message: str
@@ -122,6 +131,7 @@ class IntakeWorkflowService:
         builder = StateGraph(IntakeGraphState)
         builder.add_node("intake_extract", self._node_intake_extract)
         builder.add_node("investigate", self._node_investigate)
+        builder.add_node("duplicate_check", self._node_duplicate_check)
         builder.add_node("classify_and_respond", self._node_classify_and_respond)
 
         builder.add_edge(START, "intake_extract")
@@ -130,7 +140,12 @@ class IntakeWorkflowService:
             lambda s: "end" if s.get("llm_failed") else "investigate",
             {"investigate": "investigate", "end": END},
         )
-        builder.add_edge("investigate", "classify_and_respond")
+        builder.add_edge("investigate", "duplicate_check")
+        builder.add_conditional_edges(
+            "duplicate_check",
+            lambda s: "end" if s.get("llm_failed") else "classify_and_respond",
+            {"classify_and_respond": "classify_and_respond", "end": END},
+        )
         builder.add_edge("classify_and_respond", END)
         return builder.compile(checkpointer=checkpointer)
 
@@ -264,6 +279,63 @@ class IntakeWorkflowService:
             "similar_cases": similar_cases,
         }
 
+    def _node_duplicate_check(self, state: IntakeGraphState) -> dict[str, Any]:
+        case_id = state["case_id"]
+        turn_count = state["turn_count"]
+        similar_cases = state.get("similar_cases") or []
+
+        if not similar_cases:
+            dup_result = {
+                "is_duplicate": False,
+                "matched_case_id": None,
+                "reason": "No similar existing cases found in Postgres full-text search.",
+            }
+            self.store.record_audit_event(
+                case_id,
+                event_type="duplicate_check",
+                actor="duplicate_checker",
+                details=dup_result,
+            )
+            return {"duplicate_check": dup_result, "llm_failed": False}
+
+        messages = self.store.get_messages(case_id)
+        known_facts = state.get("known_facts", [])
+        prompt_msgs = build_duplicate_check_messages(
+            messages=messages,
+            known_facts=known_facts,
+            similar_cases=similar_cases,
+        )
+
+        try:
+            result = self.llm.structured_call(
+                messages=prompt_msgs,
+                response_model=DuplicateCheckOutput,
+                max_completion_tokens=450,
+            )
+        except LLMCallFailedError as exc:
+            _log_llm_attempts(self.store, case_id, "duplicate_checker", exc.attempts)
+            return self._handle_llm_failure(case_id, turn_count, str(exc))
+
+        _log_llm_attempts(self.store, case_id, "duplicate_checker", result.attempts)
+        check: DuplicateCheckOutput = result.data
+        valid_ids = {c["case_id"] for c in similar_cases}
+        matched_id = check.matched_case_id if check.matched_case_id in valid_ids else None
+        is_dup = bool(check.is_duplicate and matched_id is not None)
+
+        dup_result = {
+            "is_duplicate": is_dup,
+            "matched_case_id": matched_id if is_dup else None,
+            "reason": check.reason,
+        }
+        self.store.record_audit_event(
+            case_id,
+            event_type="duplicate_check",
+            actor="duplicate_checker",
+            model_used=result.model_used,
+            details=dup_result,
+        )
+        return {"duplicate_check": dup_result, "llm_failed": False}
+
     def _node_classify_and_respond(self, state: IntakeGraphState) -> dict[str, Any]:
         case_id = state["case_id"]
         turn_count = state["turn_count"]
@@ -274,6 +346,7 @@ class IntakeWorkflowService:
         vague_flags = state.get("vague_or_solution_flags", [])
         doc_results = state.get("doc_results", [])
         similar_cases = state.get("similar_cases", [])
+        duplicate_check = state.get("duplicate_check")
         prior_questions = list(state.get("prior_questions") or [])
 
         prior_history = self.store.get_classifications(case_id)
@@ -287,6 +360,7 @@ class IntakeWorkflowService:
             vague_or_solution_flags=vague_flags,
             doc_results=doc_results,
             similar_cases=similar_cases,
+            duplicate_check=duplicate_check,
             prior_questions=prior_questions,
             prior_classification=prior_cls,
             turn_count=turn_count,
@@ -305,7 +379,11 @@ class IntakeWorkflowService:
         _log_llm_attempts(self.store, case_id, "classifier_agent", result.attempts)
         decision: ClassificationDecisionOutput = result.data
 
-        dup_id = decision.duplicate_of_case_id
+        dup_id = decision.duplicate_of_case_id or (
+            duplicate_check.get("matched_case_id")
+            if isinstance(duplicate_check, dict) and duplicate_check.get("is_duplicate")
+            else None
+        )
         if decision.category == "duplicate" and dup_id:
             valid_ids = {c["case_id"] for c in similar_cases}
             if dup_id not in valid_ids and self.store.get_case(dup_id) is None:

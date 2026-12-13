@@ -1,0 +1,688 @@
+{
+  "run_started_at": "2026-12-13T03:24:35.914796+00:00",
+  "results": {
+    "holdout-01": {
+      "id": "holdout-01",
+      "name": "holdout_bug_chargebacks_inflating_payouts",
+      "expected_category": "bug",
+      "predicted_category": "bug",
+      "correct": true,
+      "status": "classified",
+      "confidence": 0.92,
+      "duplicate_check": {
+        "is_duplicate": false,
+        "matched_case_id": null,
+        "reason": "No similar existing cases found in Postgres full-text search."
+      },
+      "model_used": "openai/gpt-oss-120b",
+      "models_invoked": [
+        "openai/gpt-oss-120b"
+      ],
+      "turns": 1,
+      "repeated_questions": 0,
+      "prompt_tokens": 1576,
+      "completion_tokens": 538,
+      "total_tokens": 2114,
+      "latency_ms": 3359.0,
+      "llm_calls": [
+        {
+          "event_type": "llm_call",
+          "model_used": "openai/gpt-oss-120b",
+          "prompt_tokens": 406,
+          "completion_tokens": 296,
+          "total_tokens": 702,
+          "latency_ms": 1500.0,
+          "details": {
+            "error": null,
+            "phase": "primary",
+            "success": true,
+            "status_code": 200
+          }
+        },
+        {
+          "event_type": "llm_call",
+          "model_used": "openai/gpt-oss-120b",
+          "prompt_tokens": 1170,
+          "completion_tokens": 242,
+          "total_tokens": 1412,
+          "latency_ms": 1859.0,
+          "details": {
+            "error": null,
+            "phase": "primary",
+            "success": true,
+            "status_code": 200
+          }
+        }
+      ],
+      "reasoning": "The API\u2019s current output contradicts the documented rule that only successful payments count, indicating a defect",
+      "error": null,
+      "completed": true
+    },
+    "holdout-02": {
+      "id": "holdout-02",
+      "name": "holdout_bug_midnight_ist_shift",
+      "expected_category": "bug",
+      "predicted_category": "bug",
+      "correct": true,
+      "status": "classified",
+      "confidence": 0.82,
+      "duplicate_check": {
+        "is_duplicate": false,
+        "matched_case_id": null,
+        "reason": "No similar existing cases found in Postgres full-text search."
+      },
+      "model_used": "openai/gpt-oss-120b",
+      "models_invoked": [
+        "openai/gpt-oss-120b"
+      ],
+      "turns": 1,
+      "repeated_questions": 0,
+      "prompt_tokens": 1514,
+      "completion_tokens": 519,
+      "total_tokens": 2033,
+      "latency_ms": 2078.0,
+      "llm_calls": [
+        {
+          "event_type": "llm_call",
+          "model_used": "openai/gpt-oss-120b",
+          "prompt_tokens": 406,
+          "completion_tokens": 267,
+          "total_tokens": 673,
+          "latency_ms": 906.0,
+          "details": {
+            "error": null,
+            "phase": "primary",
+            "success": true,
+            "status_code": 200
+          }
+        },
+        {
+          "event_type": "llm_call",
+          "model_used": "openai/gpt-oss-120b",
+          "prompt_tokens": 1108,
+          "completion_tokens": 252,
+          "total_tokens": 1360,
+          "latency_ms": 1172.0,
+          "details": {
+            "error": null,
+            "phase": "primary",
+            "success": true,
+            "status_code": 200
+          }
+        }
+      ],
+      "reasoning": "The described behavior contradicts the expected summary grouping by business day, indicating a defect in date handling for early\u2011morning collections.",
+      "error": null,
+      "completed": true
+    },
+    "holdout-03": {
+      "id": "holdout-03",
+      "name": "holdout_feature_supervisor_queue_pause",
+      "expected_category": "feature",
+      "predicted_category": "feature",
+      "correct": true,
+      "status": "classified",
+      "confidence": 0.86,
+      "duplicate_check": {
+        "is_duplicate": false,
+        "matched_case_id": null,
+        "reason": "No similar existing cases found in Postgres full-text search."
+      },
+      "model_used": "openai/gpt-oss-120b",
+      "models_invoked": [
+        "openai/gpt-oss-120b"
+      ],
+      "turns": 2,
+      "repeated_questions": 0,
+      "prompt_tokens": 3259,
+      "completion_tokens": 999,
+      "total_tokens": 4258,
+      "latency_ms": 6516.0,
+      "llm_calls": [
+        {
+          "event_type": "llm_call",
+          "model_used": "openai/gpt-oss-120b",
+          "prompt_tokens": 394,
+          "completion_tokens": 270,
+          "total_tokens": 664,
+          "latency_ms": 1063.0,
+          "details": {
+            "error": null,
+            "phase": "primary",
+            "success": true,
+            "status_code": 200
+          }
+        },
+        {
+          "event_type": "llm_call",
+          "model_used": "openai/gpt-oss-120b",
+          "prompt_tokens": 1116,
+          "completion_tokens": 281,
+          "total_tokens": 1397,
+          "latency_ms": 1000.0,
+          "details": {
+            "error": null,
+            "phase": "primary",
+            "success": true,
+            "status_code": 200
+          }
+        },
+        {
+          "event_type": "llm_call",
+          "model_used": "openai/gpt-oss-120b",
+          "prompt_tokens": 509,
+          "completion_tokens": 176,
+          "total_tokens": 685,
+          "latency_ms": 953.0,
+          "details": {
+            "error": null,
+            "phase": "primary",
+            "success": true,
+            "status_code": 200
+          }
+        },
+        {
+          "event_type": "llm_call",
+          "model_used": "openai/gpt-oss-120b",
+          "prompt_tokens": 1240,
+          "completion_tokens": 272,
+          "total_tokens": 1512,
+          "latency_ms": 3500.0,
+          "details": {
+            "error": null,
+            "phase": "primary",
+            "success": true,
+            "status_code": 200
+          }
+        }
+      ],
+      "reasoning": "The request describes functionality that does not exist in the current system, matching the definition of a feature request",
+      "error": null,
+      "completed": true
+    },
+    "holdout-04": {
+      "id": "holdout-04",
+      "name": "holdout_feature_tally_accounting_sync",
+      "expected_category": "feature",
+      "predicted_category": "feature",
+      "correct": true,
+      "status": "needs_human",
+      "confidence": 0.71,
+      "duplicate_check": {
+        "is_duplicate": false,
+        "matched_case_id": null,
+        "reason": "No similar existing cases found in Postgres full-text search."
+      },
+      "model_used": "openai/gpt-oss-120b",
+      "models_invoked": [
+        "openai/gpt-oss-120b"
+      ],
+      "turns": 2,
+      "repeated_questions": 0,
+      "prompt_tokens": 3506,
+      "completion_tokens": 1104,
+      "total_tokens": 4610,
+      "latency_ms": 4501.0,
+      "llm_calls": [
+        {
+          "event_type": "llm_call",
+          "model_used": "openai/gpt-oss-120b",
+          "prompt_tokens": 391,
+          "completion_tokens": 278,
+          "total_tokens": 669,
+          "latency_ms": 1063.0,
+          "details": {
+            "error": null,
+            "phase": "primary",
+            "success": true,
+            "status_code": 200
+          }
+        },
+        {
+          "event_type": "llm_call",
+          "model_used": "openai/gpt-oss-120b",
+          "prompt_tokens": 1230,
+          "completion_tokens": 280,
+          "total_tokens": 1510,
+          "latency_ms": 1281.0,
+          "details": {
+            "error": null,
+            "phase": "primary",
+            "success": true,
+            "status_code": 200
+          }
+        },
+        {
+          "event_type": "llm_call",
+          "model_used": "openai/gpt-oss-120b",
+          "prompt_tokens": 513,
+          "completion_tokens": 224,
+          "total_tokens": 737,
+          "latency_ms": 1110.0,
+          "details": {
+            "error": null,
+            "phase": "primary",
+            "success": true,
+            "status_code": 200
+          }
+        },
+        {
+          "event_type": "llm_call",
+          "model_used": "openai/gpt-oss-120b",
+          "prompt_tokens": 1372,
+          "completion_tokens": 322,
+          "total_tokens": 1694,
+          "latency_ms": 1047.0,
+          "details": {
+            "error": null,
+            "phase": "primary",
+            "success": true,
+            "status_code": 200
+          }
+        }
+      ],
+      "reasoning": "The request describes a capability that does not currently exist in the platform and lacks sufficient details to determine feasibility, so it is classified as a new feature request with moderate confidence",
+      "error": null,
+      "completed": false
+    },
+    "holdout-05": {
+      "id": "holdout-05",
+      "name": "holdout_enhancement_agent_percentage_share",
+      "expected_category": "enhancement",
+      "predicted_category": "enhancement",
+      "correct": true,
+      "status": "classified",
+      "confidence": 0.94,
+      "duplicate_check": {
+        "is_duplicate": false,
+        "matched_case_id": null,
+        "reason": "No similar existing cases found in Postgres full-text search."
+      },
+      "model_used": "openai/gpt-oss-120b",
+      "models_invoked": [
+        "openai/gpt-oss-120b"
+      ],
+      "turns": 1,
+      "repeated_questions": 0,
+      "prompt_tokens": 1476,
+      "completion_tokens": 509,
+      "total_tokens": 1985,
+      "latency_ms": 2141.0,
+      "llm_calls": [
+        {
+          "event_type": "llm_call",
+          "model_used": "openai/gpt-oss-120b",
+          "prompt_tokens": 396,
+          "completion_tokens": 242,
+          "total_tokens": 638,
+          "latency_ms": 1016.0,
+          "details": {
+            "error": null,
+            "phase": "primary",
+            "success": true,
+            "status_code": 200
+          }
+        },
+        {
+          "event_type": "llm_call",
+          "model_used": "openai/gpt-oss-120b",
+          "prompt_tokens": 1080,
+          "completion_tokens": 267,
+          "total_tokens": 1347,
+          "latency_ms": 1125.0,
+          "details": {
+            "error": null,
+            "phase": "primary",
+            "success": true,
+            "status_code": 200
+          }
+        }
+      ],
+      "reasoning": "The request adds a new data element to an existing endpoint, extending its output without contradicting documented behavior.",
+      "error": null,
+      "completed": true
+    },
+    "holdout-06": {
+      "id": "holdout-06",
+      "name": "holdout_enhancement_call_response_details",
+      "expected_category": "enhancement",
+      "predicted_category": "enhancement",
+      "correct": true,
+      "status": "classified",
+      "confidence": 0.96,
+      "duplicate_check": {
+        "is_duplicate": false,
+        "matched_case_id": null,
+        "reason": "No similar existing cases found in Postgres full-text search."
+      },
+      "model_used": "openai/gpt-oss-120b",
+      "models_invoked": [
+        "openai/gpt-oss-120b"
+      ],
+      "turns": 1,
+      "repeated_questions": 0,
+      "prompt_tokens": 1518,
+      "completion_tokens": 439,
+      "total_tokens": 1957,
+      "latency_ms": 1954.0,
+      "llm_calls": [
+        {
+          "event_type": "llm_call",
+          "model_used": "openai/gpt-oss-120b",
+          "prompt_tokens": 398,
+          "completion_tokens": 262,
+          "total_tokens": 660,
+          "latency_ms": 1032.0,
+          "details": {
+            "error": null,
+            "phase": "primary",
+            "success": true,
+            "status_code": 200
+          }
+        },
+        {
+          "event_type": "llm_call",
+          "model_used": "openai/gpt-oss-120b",
+          "prompt_tokens": 1120,
+          "completion_tokens": 177,
+          "total_tokens": 1297,
+          "latency_ms": 922.0,
+          "details": {
+            "error": null,
+            "phase": "primary",
+            "success": true,
+            "status_code": 200
+          }
+        }
+      ],
+      "reasoning": "User asks to extend the response payload with additional customer data, which is a change to existing capability",
+      "error": null,
+      "completed": true
+    },
+    "holdout-07": {
+      "id": "holdout-07",
+      "name": "holdout_config_evening_calling_window",
+      "expected_category": "config_or_operational",
+      "predicted_category": "config_or_operational",
+      "correct": true,
+      "status": "classified",
+      "confidence": 0.92,
+      "duplicate_check": {
+        "is_duplicate": false,
+        "matched_case_id": null,
+        "reason": "No similar existing cases found in Postgres full-text search."
+      },
+      "model_used": "openai/gpt-oss-120b",
+      "models_invoked": [
+        "openai/gpt-oss-120b"
+      ],
+      "turns": 1,
+      "repeated_questions": 0,
+      "prompt_tokens": 1523,
+      "completion_tokens": 503,
+      "total_tokens": 2026,
+      "latency_ms": 4828.0,
+      "llm_calls": [
+        {
+          "event_type": "llm_call",
+          "model_used": "openai/gpt-oss-120b",
+          "prompt_tokens": 408,
+          "completion_tokens": 264,
+          "total_tokens": 672,
+          "latency_ms": 3734.0,
+          "details": {
+            "error": null,
+            "phase": "primary",
+            "success": true,
+            "status_code": 200
+          }
+        },
+        {
+          "event_type": "llm_call",
+          "model_used": "openai/gpt-oss-120b",
+          "prompt_tokens": 1115,
+          "completion_tokens": 239,
+          "total_tokens": 1354,
+          "latency_ms": 1094.0,
+          "details": {
+            "error": null,
+            "phase": "primary",
+            "success": true,
+            "status_code": 200
+          }
+        }
+      ],
+      "reasoning": "The 403 is intentional per calling window policy; extending allowed time is a configuration change",
+      "error": null,
+      "completed": true
+    },
+    "holdout-08": {
+      "id": "holdout-08",
+      "name": "holdout_config_database_volume_path",
+      "expected_category": "config_or_operational",
+      "predicted_category": "config_or_operational",
+      "correct": true,
+      "status": "needs_info",
+      "confidence": 0.78,
+      "duplicate_check": {
+        "is_duplicate": false,
+        "matched_case_id": null,
+        "reason": "No similar existing cases found in Postgres full-text search."
+      },
+      "model_used": "openai/gpt-oss-120b",
+      "models_invoked": [
+        "openai/gpt-oss-120b"
+      ],
+      "turns": 2,
+      "repeated_questions": 0,
+      "prompt_tokens": 3209,
+      "completion_tokens": 912,
+      "total_tokens": 4121,
+      "latency_ms": 3437.0,
+      "llm_calls": [
+        {
+          "event_type": "llm_call",
+          "model_used": "openai/gpt-oss-120b",
+          "prompt_tokens": 398,
+          "completion_tokens": 215,
+          "total_tokens": 613,
+          "latency_ms": 781.0,
+          "details": {
+            "error": null,
+            "phase": "primary",
+            "success": true,
+            "status_code": 200
+          }
+        },
+        {
+          "event_type": "llm_call",
+          "model_used": "openai/gpt-oss-120b",
+          "prompt_tokens": 1086,
+          "completion_tokens": 236,
+          "total_tokens": 1322,
+          "latency_ms": 1109.0,
+          "details": {
+            "error": null,
+            "phase": "primary",
+            "success": true,
+            "status_code": 200
+          }
+        },
+        {
+          "event_type": "llm_call",
+          "model_used": "openai/gpt-oss-120b",
+          "prompt_tokens": 510,
+          "completion_tokens": 211,
+          "total_tokens": 721,
+          "latency_ms": 704.0,
+          "details": {
+            "error": null,
+            "phase": "primary",
+            "success": true,
+            "status_code": 200
+          }
+        },
+        {
+          "event_type": "llm_call",
+          "model_used": "openai/gpt-oss-120b",
+          "prompt_tokens": 1215,
+          "completion_tokens": 250,
+          "total_tokens": 1465,
+          "latency_ms": 843.0,
+          "details": {
+            "error": null,
+            "phase": "primary",
+            "success": true,
+            "status_code": 200
+          }
+        }
+      ],
+      "reasoning": "The request is to update a configuration setting for the SQLite DB path, which is handled via config without code changes.",
+      "error": null,
+      "completed": true
+    },
+    "holdout-09": {
+      "id": "holdout-09",
+      "name": "holdout_duplicate_rounding_drift",
+      "expected_category": "duplicate",
+      "predicted_category": "duplicate",
+      "correct": true,
+      "status": "classified",
+      "confidence": 0.99,
+      "duplicate_check": {
+        "is_duplicate": true,
+        "matched_case_id": "eval-holdout-ref-1",
+        "reason": "Both report tiny decimal rounding drift in collection totals due to floating\u2011point precision, matching symptom and underlying cause."
+      },
+      "model_used": "openai/gpt-oss-120b",
+      "models_invoked": [
+        "openai/gpt-oss-120b"
+      ],
+      "turns": 1,
+      "repeated_questions": 0,
+      "prompt_tokens": 1977,
+      "completion_tokens": 483,
+      "total_tokens": 2460,
+      "latency_ms": 2578.0,
+      "llm_calls": [
+        {
+          "event_type": "llm_call",
+          "model_used": "openai/gpt-oss-120b",
+          "prompt_tokens": 395,
+          "completion_tokens": 211,
+          "total_tokens": 606,
+          "latency_ms": 906.0,
+          "details": {
+            "error": null,
+            "phase": "primary",
+            "success": true,
+            "status_code": 200
+          }
+        },
+        {
+          "event_type": "llm_call",
+          "model_used": "openai/gpt-oss-120b",
+          "prompt_tokens": 425,
+          "completion_tokens": 83,
+          "total_tokens": 508,
+          "latency_ms": 750.0,
+          "details": {
+            "error": null,
+            "phase": "primary",
+            "success": true,
+            "status_code": 200
+          }
+        },
+        {
+          "event_type": "llm_call",
+          "model_used": "openai/gpt-oss-120b",
+          "prompt_tokens": 1157,
+          "completion_tokens": 189,
+          "total_tokens": 1346,
+          "latency_ms": 922.0,
+          "details": {
+            "error": null,
+            "phase": "primary",
+            "success": true,
+            "status_code": 200
+          }
+        }
+      ],
+      "reasoning": "The duplicate check identifies an existing classified bug with identical symptom and cause, so this case is a duplicate.",
+      "error": null,
+      "completed": true
+    },
+    "holdout-10": {
+      "id": "holdout-10",
+      "name": "holdout_duplicate_weekly_pdf_digest",
+      "expected_category": "duplicate",
+      "predicted_category": "duplicate",
+      "correct": true,
+      "status": "classified",
+      "confidence": 0.99,
+      "duplicate_check": {
+        "is_duplicate": true,
+        "matched_case_id": "eval-holdout-ref-2",
+        "reason": "Both request an automated weekly PDF export of collections by region for regional heads, matching symptom and underlying request"
+      },
+      "model_used": "openai/gpt-oss-120b",
+      "models_invoked": [
+        "openai/gpt-oss-120b"
+      ],
+      "turns": 1,
+      "repeated_questions": 0,
+      "prompt_tokens": 1963,
+      "completion_tokens": 537,
+      "total_tokens": 2500,
+      "latency_ms": 3048.0,
+      "llm_calls": [
+        {
+          "event_type": "llm_call",
+          "model_used": "openai/gpt-oss-120b",
+          "prompt_tokens": 394,
+          "completion_tokens": 268,
+          "total_tokens": 662,
+          "latency_ms": 1282.0,
+          "details": {
+            "error": null,
+            "phase": "primary",
+            "success": true,
+            "status_code": 200
+          }
+        },
+        {
+          "event_type": "llm_call",
+          "model_used": "openai/gpt-oss-120b",
+          "prompt_tokens": 412,
+          "completion_tokens": 85,
+          "total_tokens": 497,
+          "latency_ms": 766.0,
+          "details": {
+            "error": null,
+            "phase": "primary",
+            "success": true,
+            "status_code": 200
+          }
+        },
+        {
+          "event_type": "llm_call",
+          "model_used": "openai/gpt-oss-120b",
+          "prompt_tokens": 1157,
+          "completion_tokens": 184,
+          "total_tokens": 1341,
+          "latency_ms": 1000.0,
+          "details": {
+            "error": null,
+            "phase": "primary",
+            "success": true,
+            "status_code": 200
+          }
+        }
+      ],
+      "reasoning": "The request is identical to an existing tracked case (eval-holdout-ref-2) per duplicate check, so it is a duplicate.",
+      "error": null,
+      "completed": true
+    }
+  },
+  "updated_at": "2026-12-13T03:29:11.609825+00:00"
+}

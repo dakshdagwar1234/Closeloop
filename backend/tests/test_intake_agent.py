@@ -11,7 +11,12 @@ from backend.db import PostgresStore
 from backend.graph import IntakeWorkflowService
 from backend.llm import LLMCallAttempt, LLMCallFailedError, LLMResult
 from backend.main import app, get_store, get_workflow_service
-from backend.schemas import ClassificationDecisionOutput, IntakeExtractionOutput
+from backend.schemas import (
+    ClassificationDecisionOutput,
+    DuplicateCheckOutput,
+    IntakeExtractionOutput,
+)
+from evals.intake.run_eval import cleanup_eval_data
 
 
 class FakeLLM:
@@ -95,6 +100,12 @@ def test_calling_restriction_checked_against_docs_and_reclassified_on_new_facts(
         import json
 
         payload = json.loads(messages[-1]["content"])
+        if model_cls is DuplicateCheckOutput:
+            return DuplicateCheckOutput(
+                is_duplicate=False,
+                matched_case_id=None,
+                reason="Different underlying issue from any prior cases.",
+            )
         turn = payload["turn_count"]
         if model_cls is IntakeExtractionOutput:
             if turn == 1:
@@ -169,6 +180,12 @@ def test_never_reasks_unknown_item_and_enforces_max_5_turns_and_max_2_questions(
         import json
 
         payload = json.loads(messages[-1]["content"])
+        if model_cls is DuplicateCheckOutput:
+            return DuplicateCheckOutput(
+                is_duplicate=False,
+                matched_case_id=None,
+                reason="Different underlying issue from any prior cases.",
+            )
         turn = payload["turn_count"]
         if model_cls is IntakeExtractionOutput:
             if turn == 2:
@@ -262,3 +279,81 @@ def test_llm_final_failure_marks_case_needs_human_and_finds_duplicate_via_fts(pg
         assert any(e["event_type"] == "needs_human" for e in data["audit_log"])
     finally:
         app.dependency_overrides.clear()
+
+
+def test_duplicate_check_step_returns_matched_case_and_reason(pg_store: PostgresStore) -> None:
+    existing = pg_store.create_case(
+        title="Reversed payments included in collections total",
+        initial_message="GET /dashboard/collections includes reversed payments instead of only success.",
+    )
+    pg_store.update_case(existing["id"], status="classified", current_category="bug", current_confidence=0.92)
+
+    seen_models: list[str] = []
+
+    def script(model_cls, messages, call_idx):
+        seen_models.append(model_cls.__name__)
+        if model_cls is IntakeExtractionOutput:
+            return IntakeExtractionOutput(
+                case_title="Reversed transactions in dashboard total",
+                new_facts=[{"key": "symptom", "value": "reversed payments counted in collections total"}],
+                doc_search_query="dashboard metrics reversed",
+                similar_case_query="reversed payments collections total",
+            )
+        if model_cls is DuplicateCheckOutput:
+            return DuplicateCheckOutput(
+                is_duplicate=True,
+                matched_case_id=existing["id"],
+                reason="Same symptom (inflated collections total) and same likely cause (reversed payments counted).",
+            )
+        return ClassificationDecisionOutput(
+            category="duplicate",
+            confidence=0.93,
+            evidence=[f"Matches {existing['id']}", "Same symptom and cause"],
+            what_would_change="If the report concerned a different payment status or cause, it would be a separate bug.",
+            reasoning="Confirmed duplicate of existing tracked bug.",
+            duplicate_of_case_id=existing["id"],
+            enough_information=True,
+            questions=[],
+            assistant_message="This matches an already tracked issue.",
+        )
+
+    client = _make_client(pg_store, FakeLLM(script))
+    try:
+        resp = client.post("/cases", json={"message": "Reversed payments are still counted on dashboard"})
+        assert resp.status_code == 201
+        data = resp.json()
+        assert seen_models == [
+            "IntakeExtractionOutput",
+            "DuplicateCheckOutput",
+            "ClassificationDecisionOutput",
+        ]
+        assert data["current_classification"]["category"] == "duplicate"
+        assert data["current_classification"]["duplicate_of_case_id"] == existing["id"]
+        assert data["duplicate_check"]["is_duplicate"] is True
+        assert data["duplicate_check"]["matched_case_id"] == existing["id"]
+        assert "Same symptom" in data["duplicate_check"]["reason"]
+    finally:
+        app.dependency_overrides.clear()
+
+
+def test_eval_isolation_preserves_non_eval_cases(pg_store: PostgresStore) -> None:
+    user_case = pg_store.create_case(
+        title="Production user complaint",
+        initial_message="Non-eval user case must survive eval cleanup.",
+    )
+    eval_case = pg_store.create_case(
+        title="Eval run temp case",
+        initial_message="Temp eval run case.",
+        case_id=f"evalrun-{uuid4().hex[:8]}",
+    )
+    ref_case = pg_store.create_case(
+        title="Eval ref case",
+        initial_message="Temp eval ref case.",
+        case_id=f"eval-ref-{uuid4().hex[:8]}",
+    )
+
+    cleanup_eval_data(pg_store, [ref_case["id"]])
+
+    assert pg_store.get_case(user_case["id"]) is not None
+    assert pg_store.get_case(eval_case["id"]) is None
+    assert pg_store.get_case(ref_case["id"]) is None

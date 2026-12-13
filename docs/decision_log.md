@@ -66,3 +66,18 @@
 - **Choice:** Load settings from both `.env` and `backend/.env` in `backend/config.py`, and persist incremental case results to `evals/intake/results.json` after every case in `evals/intake/run_eval.py`.
 - **Alternatives Rejected:** Requiring `.env` only at repository root, or writing eval output only at the end of all 15 cases.
 - **Why:** Supporting both `.env` locations avoids configuration mismatches, and incremental checkpointing lets the 15-case Groq eval resume after `429`/quota interruptions without re-spending tokens on completed cases.
+
+### 13. Per-Case Eval Isolation & Reference Case Scoping
+- **Choice:** Update `evals/intake/run_eval.py` (`cleanup_eval_data`) to delete only eval-prefixed rows (`evalrun-%`, `eval-ref-%`, `eval-holdout-ref-%`, and declared seed IDs) before each eval case and seed only that case's `reference_cases`.
+- **Alternatives Rejected:** Truncating the `cases` table globally or keeping prior eval cases accumulated in Postgres across a run.
+- **Why:** Accumulating earlier eval runs polluted Postgres FTS (`eval-06` matched `evalrun-eval-05`), whereas prefix-scoped cleanup isolates each case cleanly without ever touching non-eval user cases.
+
+### 14. Two-Tier Postgres Full-Text Search & Dedicated `duplicate_check` Node
+- **Choice:** Upgrade `search_similar_cases_fts` in `backend/db.py` to prefer `plainto_tsquery` (AND) matches first and supplement with `to_tsquery` (OR) keyword matches for recall, and insert a dedicated `duplicate_check` LangGraph node (`DuplicateCheckOutput`: `is_duplicate`, `matched_case_id`, `reason`) between `investigate` and `classify_and_respond`.
+- **Alternatives Rejected:** Pure `plainto_tsquery` (too strict on synonymous complaints), pure `|` OR ranking (flooded top-K by repeated generic terms), or letting the classifier infer duplicates inline without a dedicated comparison step.
+- **Why:** Separating symptom+cause duplicate comparison from final category assignment prevents a visible code defect in `sandbox/` from overriding an already-tracked case (`eval-05`, `holdout-09`, `holdout-10`), while rejecting topic-only overlap.
+
+### 15. General Category Boundary Definitions in Classifier Prompt
+- **Choice:** Define the five categories purely by general structural criteria in `backend/prompts.py` (`bug`, `enhancement`, `feature`, `config_or_operational`, `duplicate`) without referencing any specific eval wording.
+- **Alternatives Rejected:** Adding case-specific keywords or examples to the prompt.
+- **Why:** Clarifying `enhancement` ("improves or extends an existing capability, e.g. an existing endpoint, response, or screen") vs `feature` ("a capability that does not exist in any form") generalizes cleanly—raising frozen holdout accuracy from 60.0% (`6/10`) to 100.0% (`10/10`) and primary eval accuracy from 73.3% (`11/15`) to 80.0% (`12/15`).

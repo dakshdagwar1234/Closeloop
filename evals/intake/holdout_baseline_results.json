@@ -1,0 +1,638 @@
+{
+  "run_started_at": "2026-12-13T03:03:27.048041+00:00",
+  "results": {
+    "holdout-01": {
+      "id": "holdout-01",
+      "name": "holdout_bug_chargebacks_inflating_payouts",
+      "expected_category": "bug",
+      "predicted_category": "bug",
+      "correct": true,
+      "status": "classified",
+      "confidence": 0.93,
+      "model_used": "openai/gpt-oss-120b",
+      "models_invoked": [
+        "openai/gpt-oss-120b"
+      ],
+      "turns": 1,
+      "repeated_questions": 0,
+      "prompt_tokens": 1475,
+      "completion_tokens": 495,
+      "total_tokens": 1970,
+      "latency_ms": 2968.0,
+      "llm_calls": [
+        {
+          "event_type": "llm_call",
+          "model_used": "openai/gpt-oss-120b",
+          "prompt_tokens": 406,
+          "completion_tokens": 253,
+          "total_tokens": 659,
+          "latency_ms": 1671.0,
+          "details": {
+            "error": null,
+            "phase": "primary",
+            "success": true,
+            "status_code": 200
+          }
+        },
+        {
+          "event_type": "llm_call",
+          "model_used": "openai/gpt-oss-120b",
+          "prompt_tokens": 1069,
+          "completion_tokens": 242,
+          "total_tokens": 1311,
+          "latency_ms": 1297.0,
+          "details": {
+            "error": null,
+            "phase": "primary",
+            "success": true,
+            "status_code": 200
+          }
+        }
+      ],
+      "reasoning": "The observed behavior contradicts the documented rule that only successful payments count, indicating a defect.",
+      "error": null,
+      "completed": true
+    },
+    "holdout-02": {
+      "id": "holdout-02",
+      "name": "holdout_bug_midnight_ist_shift",
+      "expected_category": "bug",
+      "predicted_category": "bug",
+      "correct": true,
+      "status": "classified",
+      "confidence": 0.92,
+      "model_used": "openai/gpt-oss-120b",
+      "models_invoked": [
+        "openai/gpt-oss-120b"
+      ],
+      "turns": 2,
+      "repeated_questions": 0,
+      "prompt_tokens": 3308,
+      "completion_tokens": 1110,
+      "total_tokens": 4418,
+      "latency_ms": 5938.0,
+      "llm_calls": [
+        {
+          "event_type": "llm_call",
+          "model_used": "openai/gpt-oss-120b",
+          "prompt_tokens": 406,
+          "completion_tokens": 270,
+          "total_tokens": 676,
+          "latency_ms": 1078.0,
+          "details": {
+            "error": null,
+            "phase": "primary",
+            "success": true,
+            "status_code": 200
+          }
+        },
+        {
+          "event_type": "llm_call",
+          "model_used": "openai/gpt-oss-120b",
+          "prompt_tokens": 1043,
+          "completion_tokens": 273,
+          "total_tokens": 1316,
+          "latency_ms": 844.0,
+          "details": {
+            "error": null,
+            "phase": "primary",
+            "success": true,
+            "status_code": 200
+          }
+        },
+        {
+          "event_type": "llm_call",
+          "model_used": "openai/gpt-oss-120b",
+          "prompt_tokens": 553,
+          "completion_tokens": 284,
+          "total_tokens": 837,
+          "latency_ms": 2828.0,
+          "details": {
+            "error": null,
+            "phase": "primary",
+            "success": true,
+            "status_code": 200
+          }
+        },
+        {
+          "event_type": "llm_call",
+          "model_used": "openai/gpt-oss-120b",
+          "prompt_tokens": 1306,
+          "completion_tokens": 283,
+          "total_tokens": 1589,
+          "latency_ms": 1188.0,
+          "details": {
+            "error": null,
+            "phase": "primary",
+            "success": true,
+            "status_code": 200
+          }
+        }
+      ],
+      "reasoning": "The endpoint is documented to use IST for date filtering, but it currently uses UTC, causing mis\u2011placement of records. This contradicts the spec, qualifying it as a bug.",
+      "error": null,
+      "completed": true
+    },
+    "holdout-03": {
+      "id": "holdout-03",
+      "name": "holdout_feature_supervisor_queue_pause",
+      "expected_category": "feature",
+      "predicted_category": "feature",
+      "correct": true,
+      "status": "classified",
+      "confidence": 0.96,
+      "model_used": "openai/gpt-oss-120b",
+      "models_invoked": [
+        "openai/gpt-oss-120b"
+      ],
+      "turns": 1,
+      "repeated_questions": 0,
+      "prompt_tokens": 1449,
+      "completion_tokens": 400,
+      "total_tokens": 1849,
+      "latency_ms": 1985.0,
+      "llm_calls": [
+        {
+          "event_type": "llm_call",
+          "model_used": "openai/gpt-oss-120b",
+          "prompt_tokens": 394,
+          "completion_tokens": 218,
+          "total_tokens": 612,
+          "latency_ms": 969.0,
+          "details": {
+            "error": null,
+            "phase": "primary",
+            "success": true,
+            "status_code": 200
+          }
+        },
+        {
+          "event_type": "llm_call",
+          "model_used": "openai/gpt-oss-120b",
+          "prompt_tokens": 1055,
+          "completion_tokens": 182,
+          "total_tokens": 1237,
+          "latency_ms": 1016.0,
+          "details": {
+            "error": null,
+            "phase": "primary",
+            "success": true,
+            "status_code": 200
+          }
+        }
+      ],
+      "reasoning": "User is requesting a new capability not currently documented or implemented",
+      "error": null,
+      "completed": true
+    },
+    "holdout-04": {
+      "id": "holdout-04",
+      "name": "holdout_feature_tally_accounting_sync",
+      "expected_category": "feature",
+      "predicted_category": "feature",
+      "correct": true,
+      "status": "needs_human",
+      "confidence": 0.58,
+      "model_used": "openai/gpt-oss-120b",
+      "models_invoked": [
+        "openai/gpt-oss-120b"
+      ],
+      "turns": 2,
+      "repeated_questions": 0,
+      "prompt_tokens": 3023,
+      "completion_tokens": 1189,
+      "total_tokens": 4212,
+      "latency_ms": 6063.0,
+      "llm_calls": [
+        {
+          "event_type": "llm_call",
+          "model_used": "openai/gpt-oss-120b",
+          "prompt_tokens": 391,
+          "completion_tokens": 294,
+          "total_tokens": 685,
+          "latency_ms": 1156.0,
+          "details": {
+            "error": null,
+            "phase": "primary",
+            "success": true,
+            "status_code": 200
+          }
+        },
+        {
+          "event_type": "llm_call",
+          "model_used": "openai/gpt-oss-120b",
+          "prompt_tokens": 1165,
+          "completion_tokens": 366,
+          "total_tokens": 1531,
+          "latency_ms": 1282.0,
+          "details": {
+            "error": null,
+            "phase": "primary",
+            "success": true,
+            "status_code": 200
+          }
+        },
+        {
+          "event_type": "llm_call",
+          "model_used": "openai/gpt-oss-120b",
+          "prompt_tokens": 519,
+          "completion_tokens": 242,
+          "total_tokens": 761,
+          "latency_ms": 2703.0,
+          "details": {
+            "error": null,
+            "phase": "primary",
+            "success": true,
+            "status_code": 200
+          }
+        },
+        {
+          "event_type": "llm_call",
+          "model_used": "openai/gpt-oss-120b",
+          "prompt_tokens": 948,
+          "completion_tokens": 287,
+          "total_tokens": 1235,
+          "latency_ms": 922.0,
+          "details": {
+            "error": null,
+            "phase": "primary",
+            "success": true,
+            "status_code": 200
+          }
+        }
+      ],
+      "reasoning": "The request is for a capability that does not currently exist, matching the definition of a feature request. However, missing details about API authentication prevent full certainty.",
+      "error": null,
+      "completed": false
+    },
+    "holdout-05": {
+      "id": "holdout-05",
+      "name": "holdout_enhancement_agent_percentage_share",
+      "expected_category": "enhancement",
+      "predicted_category": "feature",
+      "correct": false,
+      "status": "classified",
+      "confidence": 0.9,
+      "model_used": "openai/gpt-oss-120b",
+      "models_invoked": [
+        "openai/gpt-oss-120b"
+      ],
+      "turns": 1,
+      "repeated_questions": 0,
+      "prompt_tokens": 1405,
+      "completion_tokens": 523,
+      "total_tokens": 1928,
+      "latency_ms": 2298.0,
+      "llm_calls": [
+        {
+          "event_type": "llm_call",
+          "model_used": "openai/gpt-oss-120b",
+          "prompt_tokens": 396,
+          "completion_tokens": 295,
+          "total_tokens": 691,
+          "latency_ms": 1266.0,
+          "details": {
+            "error": null,
+            "phase": "primary",
+            "success": true,
+            "status_code": 200
+          }
+        },
+        {
+          "event_type": "llm_call",
+          "model_used": "openai/gpt-oss-120b",
+          "prompt_tokens": 1009,
+          "completion_tokens": 228,
+          "total_tokens": 1237,
+          "latency_ms": 1032.0,
+          "details": {
+            "error": null,
+            "phase": "primary",
+            "success": true,
+            "status_code": 200
+          }
+        }
+      ],
+      "reasoning": "The request is for a new data element not currently documented, indicating a new capability",
+      "error": null,
+      "completed": true
+    },
+    "holdout-06": {
+      "id": "holdout-06",
+      "name": "holdout_enhancement_call_response_details",
+      "expected_category": "enhancement",
+      "predicted_category": "feature",
+      "correct": false,
+      "status": "classified",
+      "confidence": 0.96,
+      "model_used": "openai/gpt-oss-120b",
+      "models_invoked": [
+        "openai/gpt-oss-120b"
+      ],
+      "turns": 1,
+      "repeated_questions": 0,
+      "prompt_tokens": 1439,
+      "completion_tokens": 421,
+      "total_tokens": 1860,
+      "latency_ms": 1938.0,
+      "llm_calls": [
+        {
+          "event_type": "llm_call",
+          "model_used": "openai/gpt-oss-120b",
+          "prompt_tokens": 398,
+          "completion_tokens": 251,
+          "total_tokens": 649,
+          "latency_ms": 969.0,
+          "details": {
+            "error": null,
+            "phase": "primary",
+            "success": true,
+            "status_code": 200
+          }
+        },
+        {
+          "event_type": "llm_call",
+          "model_used": "openai/gpt-oss-120b",
+          "prompt_tokens": 1041,
+          "completion_tokens": 170,
+          "total_tokens": 1211,
+          "latency_ms": 969.0,
+          "details": {
+            "error": null,
+            "phase": "primary",
+            "success": true,
+            "status_code": 200
+          }
+        }
+      ],
+      "reasoning": "User is asking for a new capability not presently implemented",
+      "error": null,
+      "completed": true
+    },
+    "holdout-07": {
+      "id": "holdout-07",
+      "name": "holdout_config_evening_calling_window",
+      "expected_category": "config_or_operational",
+      "predicted_category": "config_or_operational",
+      "correct": true,
+      "status": "classified",
+      "confidence": 0.96,
+      "model_used": "openai/gpt-oss-120b",
+      "models_invoked": [
+        "openai/gpt-oss-120b"
+      ],
+      "turns": 1,
+      "repeated_questions": 0,
+      "prompt_tokens": 1475,
+      "completion_tokens": 581,
+      "total_tokens": 2056,
+      "latency_ms": 2562.0,
+      "llm_calls": [
+        {
+          "event_type": "llm_call",
+          "model_used": "openai/gpt-oss-120b",
+          "prompt_tokens": 408,
+          "completion_tokens": 270,
+          "total_tokens": 678,
+          "latency_ms": 1390.0,
+          "details": {
+            "error": null,
+            "phase": "primary",
+            "success": true,
+            "status_code": 200
+          }
+        },
+        {
+          "event_type": "llm_call",
+          "model_used": "openai/gpt-oss-120b",
+          "prompt_tokens": 1067,
+          "completion_tokens": 311,
+          "total_tokens": 1378,
+          "latency_ms": 1172.0,
+          "details": {
+            "error": null,
+            "phase": "primary",
+            "success": true,
+            "status_code": 200
+          }
+        }
+      ],
+      "reasoning": "User requests to extend the allowed call window beyond the documented blocked period, which is a policy/configuration change.",
+      "error": null,
+      "completed": true
+    },
+    "holdout-08": {
+      "id": "holdout-08",
+      "name": "holdout_config_database_volume_path",
+      "expected_category": "config_or_operational",
+      "predicted_category": "config_or_operational",
+      "correct": true,
+      "status": "classified",
+      "confidence": 0.78,
+      "model_used": "openai/gpt-oss-120b",
+      "models_invoked": [
+        "openai/gpt-oss-120b"
+      ],
+      "turns": 2,
+      "repeated_questions": 0,
+      "prompt_tokens": 3101,
+      "completion_tokens": 951,
+      "total_tokens": 4052,
+      "latency_ms": 5187.0,
+      "llm_calls": [
+        {
+          "event_type": "llm_call",
+          "model_used": "openai/gpt-oss-120b",
+          "prompt_tokens": 398,
+          "completion_tokens": 215,
+          "total_tokens": 613,
+          "latency_ms": 1203.0,
+          "details": {
+            "error": null,
+            "phase": "primary",
+            "success": true,
+            "status_code": 200
+          }
+        },
+        {
+          "event_type": "llm_call",
+          "model_used": "openai/gpt-oss-120b",
+          "prompt_tokens": 1017,
+          "completion_tokens": 255,
+          "total_tokens": 1272,
+          "latency_ms": 1062.0,
+          "details": {
+            "error": null,
+            "phase": "primary",
+            "success": true,
+            "status_code": 200
+          }
+        },
+        {
+          "event_type": "llm_call",
+          "model_used": "openai/gpt-oss-120b",
+          "prompt_tokens": 510,
+          "completion_tokens": 217,
+          "total_tokens": 727,
+          "latency_ms": 922.0,
+          "details": {
+            "error": null,
+            "phase": "primary",
+            "success": true,
+            "status_code": 200
+          }
+        },
+        {
+          "event_type": "llm_call",
+          "model_used": "openai/gpt-oss-120b",
+          "prompt_tokens": 1176,
+          "completion_tokens": 264,
+          "total_tokens": 1440,
+          "latency_ms": 2000.0,
+          "details": {
+            "error": null,
+            "phase": "primary",
+            "success": true,
+            "status_code": 200
+          }
+        }
+      ],
+      "reasoning": "The request is a configuration update, not a bug or new feature. Confidence remains as prior classification but we lack the specific path needed to act.",
+      "error": null,
+      "completed": true
+    },
+    "holdout-09": {
+      "id": "holdout-09",
+      "name": "holdout_duplicate_rounding_drift",
+      "expected_category": "duplicate",
+      "predicted_category": "bug",
+      "correct": false,
+      "status": "classified",
+      "confidence": 0.86,
+      "model_used": "openai/gpt-oss-120b",
+      "models_invoked": [
+        "openai/gpt-oss-120b"
+      ],
+      "turns": 1,
+      "repeated_questions": 0,
+      "prompt_tokens": 1374,
+      "completion_tokens": 462,
+      "total_tokens": 1836,
+      "latency_ms": 1844.0,
+      "llm_calls": [
+        {
+          "event_type": "llm_call",
+          "model_used": "openai/gpt-oss-120b",
+          "prompt_tokens": 395,
+          "completion_tokens": 203,
+          "total_tokens": 598,
+          "latency_ms": 750.0,
+          "details": {
+            "error": null,
+            "phase": "primary",
+            "success": true,
+            "status_code": 200
+          }
+        },
+        {
+          "event_type": "llm_call",
+          "model_used": "openai/gpt-oss-120b",
+          "prompt_tokens": 979,
+          "completion_tokens": 259,
+          "total_tokens": 1238,
+          "latency_ms": 1094.0,
+          "details": {
+            "error": null,
+            "phase": "primary",
+            "success": true,
+            "status_code": 200
+          }
+        }
+      ],
+      "reasoning": "The observed behavior (unexpected .0000000001 drift) contradicts the expected clean monetary totals defined in the dashboard metric specification, indicating a defect.",
+      "error": null,
+      "completed": true
+    },
+    "holdout-10": {
+      "id": "holdout-10",
+      "name": "holdout_duplicate_weekly_pdf_digest",
+      "expected_category": "duplicate",
+      "predicted_category": "feature",
+      "correct": false,
+      "status": "needs_human",
+      "confidence": 0.68,
+      "model_used": "openai/gpt-oss-120b",
+      "models_invoked": [
+        "openai/gpt-oss-120b"
+      ],
+      "turns": 2,
+      "repeated_questions": 0,
+      "prompt_tokens": 3162,
+      "completion_tokens": 988,
+      "total_tokens": 4150,
+      "latency_ms": 5312.0,
+      "llm_calls": [
+        {
+          "event_type": "llm_call",
+          "model_used": "openai/gpt-oss-120b",
+          "prompt_tokens": 394,
+          "completion_tokens": 268,
+          "total_tokens": 662,
+          "latency_ms": 1187.0,
+          "details": {
+            "error": null,
+            "phase": "primary",
+            "success": true,
+            "status_code": 200
+          }
+        },
+        {
+          "event_type": "llm_call",
+          "model_used": "openai/gpt-oss-120b",
+          "prompt_tokens": 1073,
+          "completion_tokens": 255,
+          "total_tokens": 1328,
+          "latency_ms": 1703.0,
+          "details": {
+            "error": null,
+            "phase": "primary",
+            "success": true,
+            "status_code": 200
+          }
+        },
+        {
+          "event_type": "llm_call",
+          "model_used": "openai/gpt-oss-120b",
+          "prompt_tokens": 515,
+          "completion_tokens": 139,
+          "total_tokens": 654,
+          "latency_ms": 1172.0,
+          "details": {
+            "error": null,
+            "phase": "primary",
+            "success": true,
+            "status_code": 200
+          }
+        },
+        {
+          "event_type": "llm_call",
+          "model_used": "openai/gpt-oss-120b",
+          "prompt_tokens": 1180,
+          "completion_tokens": 326,
+          "total_tokens": 1506,
+          "latency_ms": 1250.0,
+          "details": {
+            "error": null,
+            "phase": "primary",
+            "success": true,
+            "status_code": 200
+          }
+        }
+      ],
+      "reasoning": "The request is for a new capability (scheduled PDF export) not currently supported, matching a prior feature case. However, critical details are still missing, so confidence remains low.",
+      "error": null,
+      "completed": false
+    }
+  },
+  "updated_at": "2026-12-13T03:08:03.923239+00:00"
+}

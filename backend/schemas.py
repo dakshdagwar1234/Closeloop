@@ -46,6 +46,22 @@ class IntakeExtractionOutput(BaseModel):
     similar_case_query: Optional[str] = Field(default=None, max_length=120)
 
 
+class DuplicateCheckOutput(BaseModel):
+    """Validated LLM output for dedicated pre-classification duplicate check."""
+
+    is_duplicate: bool
+    matched_case_id: Optional[str] = None
+    reason: str = Field(..., min_length=5, max_length=400)
+
+
+class DuplicateCheckRecord(BaseModel):
+    """Result of comparing a complaint against candidate similar cases."""
+
+    is_duplicate: bool
+    matched_case_id: Optional[str] = None
+    reason: str
+
+
 class ClassificationDecisionOutput(BaseModel):
     """Validated LLM output for classification and contextual follow-up."""
 
@@ -154,6 +170,7 @@ class CaseResponse(BaseModel):
     known_facts: list[FactRecord] = Field(default_factory=list)
     unknown_items: list[FactRecord] = Field(default_factory=list)
     current_classification: Optional[ClassificationRecord] = None
+    duplicate_check: Optional[DuplicateCheckRecord] = None
     classification_history: list[ClassificationRecord] = Field(default_factory=list)
     messages: list[MessageRecord] = Field(default_factory=list)
     audit_log: list[AuditRecord] = Field(default_factory=list)
